@@ -34,7 +34,7 @@
     },
     "devDependencies": {
         "fontaine": "^0.8.1",
-        "playwright": "^1.52.0",
+        "playwright": "^1.66.1",
         "pwa-asset-generator": "^8.1.5",
         "sharp": "^0.35.3",
         "vitest": "^5.0.0"
