@@ -99,6 +99,10 @@ class extends Component implements HasActions, HasForms, HasTable {
                         ->visible(fn (Cook $record) => auth()->check() && $record->isOwnedBy(auth()->id()))
                         ->before(function (DeleteAction $action, Cook $record): void {
                             abort_unless(auth()->check() && $record->isOwnedBy(auth()->id()), 403);
+                        })
+                        ->after(function (): void {
+                            Cook::flushRequestCache();
+                            $this->dispatch('finished-cook-count-updated', count: Cook::finishedCount());
                         }),
                 ])
             ])

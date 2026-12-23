@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Cook;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 new class extends Component {
@@ -17,6 +18,7 @@ new class extends Component {
         $this->syncCount();
     }
 
+    #[On('finished-cook-count-updated')]
     public function syncCountFromStatus(int $count): void
     {
         $this->count = $count;
