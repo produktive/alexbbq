@@ -1,0 +1,41 @@
+{
+    "$schema": "https://www.schemastore.org/package.json",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "vite build",
+        "dev": "vite",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "pwa:icons": "node scripts/generate-pwa-icons.mjs",
+        "logo:generate": "node scripts/generate-logo-assets.mjs",
+        "pwa:splash": "php artisan pwa:generate",
+        "pwa:assets": "npm run logo:generate && npm run pwa:splash",
+        "screenshots": "node scripts/capture-readme-screenshots.mjs"
+    },
+    "dependencies": {
+        "@jsquash/webp": "^1.5.0",
+        "@laravel/passkeys": "^0.2.0",
+        "@tailwindcss/vite": "^4.1.11",
+        "chart.js": "^4.5.1",
+        "chartjs-plugin-zoom": "^2.2.0",
+        "concurrently": "^10.0.4",
+        "hammerjs": "^2.0.8",
+        "laravel-echo": "^2.3.7",
+        "laravel-vite-plugin": "^3.1",
+        "pusher-js": "^8.5.0",
+        "tailwindcss": "^4.0.7",
+        "vite": "^8.0.0"
+    },
+    "optionalDependencies": {
+        "@rollup/rollup-linux-x64-gnu": "5.0.4",
+        "@tailwindcss/oxide-linux-x64-gnu": "^4.0.1",
+        "lightningcss-linux-x64-gnu": "^1.29.1"
+    },
+    "devDependencies": {
+        "fontaine": "^0.8.1",
+        "playwright": "^1.66.1",
+        "sharp": "^0.35.3",
+        "vitest": "^5.1.2"
+    }
+}

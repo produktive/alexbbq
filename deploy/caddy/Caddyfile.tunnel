@@ -1,0 +1,21 @@
+# cloudflared on this Pi forwards the public Host header to http://127.0.0.1:8080.
+http://bbq.fiskkarta.com:8080 {
+	bind 127.0.0.1
+	root * /var/www/alexbbq/public
+	encode gzip zstd
+
+	route {
+		import /var/www/alexbbq/deploy/caddy/snippets/pwa-cache.caddy
+		import /var/www/alexbbq/deploy/caddy/snippets/reverb.caddy
+
+		handle {
+			# Preserve the public HTTPS origin for Laravel redirects and cookies.
+			php_fastcgi unix//run/php/php8.4-fpm.sock {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Port 443
+				header_up X-Forwarded-Host bbq.fiskkarta.com
+			}
+			file_server
+		}
+	}
+}

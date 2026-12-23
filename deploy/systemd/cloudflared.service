@@ -1,0 +1,16 @@
+[Unit]
+Description=Cloudflare Tunnel for Alex BBQ
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+DynamicUser=yes
+LoadCredential=tunnel-token:/etc/cloudflared/alexbbq.token
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token-file %d/tunnel-token
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=90s
+
+[Install]
+WantedBy=multi-user.target

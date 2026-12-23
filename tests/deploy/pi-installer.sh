@@ -1,0 +1,152 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+unset HOSTING_MODE
+source deploy/install-pi-production.sh
+[[ "$HOSTING_MODE" == tunnel ]]
+source deploy/caddy-platform.sh
+
+[[ "$(caddy_platform armhf armv6l)" == 'arch=arm&arm=6' ]]
+[[ "$(caddy_platform armhf armv7l)" == 'arch=arm&arm=7' ]]
+[[ "$(caddy_platform armhf aarch64)" == 'arch=arm&arm=7' ]]
+[[ "$(caddy_platform arm64 aarch64)" == 'arch=arm64' ]]
+if caddy_platform amd64 x86_64 2>/dev/null; then exit 1; fi
+
+APP_DIR="$(mktemp -d)"
+trap 'rm -rf "$APP_DIR"' EXIT
+mkdir -p "$APP_DIR"/{database,public/build}
+touch "$APP_DIR/public/build/manifest.json"
+echo existing > "$APP_DIR/database/database.sqlite"
+echo APP_KEY=existing > "$APP_DIR/.env"
+apt-get() { echo "$*" >> "$APP_DIR/packages"; }
+apt-cache() { echo '  Candidate: 2.2.1-2'; }
+dpkg() {
+    case "$1" in
+        --print-architecture) echo armhf ;;
+        --compare-versions) [[ "$2 $3 $4" == "2.2.1-2 ge 2" ]] ;;
+    esac
+}
+php() { echo 8.4; }
+DOMAIN=bbq.example.com
+CLOUDFLARE_API_TOKEN=
+SKIP_DDNS=0
+prompt_missing_vars </dev/null
+[[ "$SKIP_DDNS" == 1 ]]
+PHP_VERSION=
+GPIO_BACKEND=auto
+SKIP_MAVERICK=0
+SKIP_CADDY=0
+install_system_packages
+[[ "$GPIO_BACKEND" == gpiod ]]
+[[ "$(grep -c '^install ' "$APP_DIR/packages")" == 2 ]]
+grep -qw fonts-dejavu-core "$APP_DIR/packages"
+grep -qw caddy "$APP_DIR/packages"
+grep -q libgpiod-dev "$APP_DIR/packages"
+grep -q php8.4-fpm "$APP_DIR/packages"
+if grep -qw cron "$APP_DIR/packages"; then exit 1; fi
+
+# No root access, real credentials or system services required.
+systemctl() { echo "$*" >> "$APP_DIR/services"; }
+mkdir -p "$APP_DIR/etc/systemd/system"
+TUNNEL_TOKEN_FILE="$APP_DIR/input"
+echo example-token > "$TUNNEL_TOKEN_FILE"
+configure_tunnel_service "$APP_DIR/etc"
+cmp deploy/systemd/cloudflared.service "$APP_DIR/etc/systemd/system/cloudflared.service"
+[[ "$(cat "$APP_DIR/etc/cloudflared/alexbbq.token")" == example-token ]]
+[[ -n "$(find "$APP_DIR/etc/cloudflared" -name alexbbq.token -perm 0600)" ]]
+if grep -q example-token "$APP_DIR/services" "$APP_DIR/.env"; then exit 1; fi
+unset TUNNEL_TOKEN_FILE
+# An existing service must be reused without a token prompt.
+install_tunnel_connector </dev/null
+[[ "$(grep -c '^enable --now cloudflared.service$' "$APP_DIR/services")" == 1 ]]
+
+run_as_app_user() { echo "$*" >> "$APP_DIR/commands"; }
+chown() { :; }
+sqlite3() { echo 1; }
+deploy_laravel_app
+grep -q existing "$APP_DIR/database/database.sqlite"
+if grep -Eq 'key:generate|db:seed' "$APP_DIR/commands"; then exit 1; fi
+grep -q reverb:configure "$APP_DIR/commands"
+grep -q webpush:configure "$APP_DIR/commands"
+cat >> "$APP_DIR/.env" <<'EOF'
+REVERB_APP_ID=123456
+REVERB_APP_KEY=example
+REVERB_APP_SECRET=secret
+VAPID_PUBLIC_KEY="public"
+VAPID_PRIVATE_KEY=private
+CLOUDFLARE_API_TOKEN=old
+EOF
+: > "$APP_DIR/commands"
+deploy_laravel_app
+if grep -Eq 'key:generate|reverb:configure|webpush:configure|touch|config:clear' "$APP_DIR/commands"; then exit 1; fi
+grep -q 'migrate --force' "$APP_DIR/commands"
+
+# A change of GPIO backend must force a rebuild even with unchanged source.
+readelf() { echo "Shared library: [libgpiod.so.3]"; }
+install_maverick_sudoers() { :; }
+touch "$APP_DIR/maverick"
+chmod +x "$APP_DIR/maverick"
+build_maverick
+if grep -q 'make -B' "$APP_DIR/commands"; then exit 1; fi
+GPIO_BACKEND=pigpio
+build_maverick
+grep -q 'make -B GPIO_BACKEND=pigpio' "$APP_DIR/commands"
+GPIO_BACKEND=gpiod
+echo '# keep me' >> "$APP_DIR/.env"
+configure_production_env
+grep -Fxq 'php artisan pwa:generate' "$APP_DIR/commands"
+ln "$APP_DIR/.env" "$APP_DIR/first-run"
+configure_production_env
+[[ "$APP_DIR/.env" -ef "$APP_DIR/first-run" ]]
+grep -Fxq '# keep me' "$APP_DIR/.env"
+grep -Fxq APP_KEY=existing "$APP_DIR/.env"
+grep -Fxq 'CLOUDFLARE_API_TOKEN=' "$APP_DIR/.env"
+grep -Fxq "APP_URL=https://$DOMAIN" "$APP_DIR/.env"
+grep -Fxq 'REVERB_SERVER_PORT=8081' "$APP_DIR/.env"
+render_caddyfile Caddyfile.tunnel > "$APP_DIR/Caddyfile"
+grep -Fxq "http://$DOMAIN:8080 {" "$APP_DIR/Caddyfile"
+grep -Fq 'bind 127.0.0.1' "$APP_DIR/Caddyfile"
+grep -Fq 'php8.4-fpm.sock' "$APP_DIR/Caddyfile"
+grep -Fq 'reverb.caddy' "$APP_DIR/Caddyfile"
+if grep -q CLOUDFLARE_API_TOKEN "$APP_DIR/Caddyfile"; then exit 1; fi
+
+crontab() { :; }
+sudo() {
+    case "$*" in
+        *'crontab -l') cat "$APP_DIR/jobs" ;;
+        *'crontab -') cat > "$APP_DIR/jobs" ;;
+        *) return 1 ;;
+    esac
+}
+echo '*/5 * * * * /other/cloudflare-ddns.sh' > "$APP_DIR/jobs"
+echo "*/5 * * * * $APP_DIR/cloudflare-ddns.sh" >> "$APP_DIR/jobs"
+install_cloudflare_ddns
+install_cloudflare_ddns
+[[ "$(cat "$APP_DIR/jobs")" == '*/5 * * * * /other/cloudflare-ddns.sh' ]]
+
+for SKIP_CADDY in 0 1; do
+    print_summary > "$APP_DIR/summary"
+    grep -Fq "manually create a proxied CNAME for $DOMAIN" "$APP_DIR/summary"
+    grep -Fq '<TUNNEL-UUID>.cfargotunnel.com' "$APP_DIR/summary"
+done
+
+HOSTING_MODE=direct
+CLOUDFLARE_API_TOKEN='test&data|suffix='
+CLOUDFLARE_ZONE_ID=test
+SKIP_DDNS=0
+prompt_missing_vars </dev/null
+[[ "$SKIP_DDNS" == 0 ]]
+configure_production_env
+grep -Fxq "CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN" "$APP_DIR/.env"
+grep -Fxq "CLOUDFLARE_DNS_RECORD=$DOMAIN" "$APP_DIR/.env"
+SKIP_MAVERICK=1
+: > "$APP_DIR/packages"
+install_system_packages
+grep -qw cron "$APP_DIR/packages"
+if grep -Eq 'caddy|libgpiod|build-essential' "$APP_DIR/packages"; then exit 1; fi
+install_tunnel_connector </dev/null
+[[ "$(grep -c '^enable --now cloudflared.service$' "$APP_DIR/services")" == 1 ]]
+render_caddyfile Caddyfile.example | grep -F 'dns cloudflare' > /dev/null
+print_summary > "$APP_DIR/summary"
+if grep -q CNAME "$APP_DIR/summary"; then exit 1; fi
+echo 'Pi installer checks passed'

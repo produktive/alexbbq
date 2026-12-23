@@ -1,0 +1,515 @@
+@import 'tailwindcss';
+@import '../../vendor/livewire/flux/dist/flux.css';
+/* Required by all components */
+@import '../../vendor/filament/support/resources/css/index.css';
+/* Required by actions and tables */
+@import '../../vendor/filament/actions/resources/css/index.css';
+/* Required by actions, forms and tables */
+@import '../../vendor/filament/forms/resources/css/index.css';
+/* Required by actions and infolists */
+@import '../../vendor/filament/infolists/resources/css/index.css';
+/* Required by notifications */
+@import '../../vendor/filament/notifications/resources/css/index.css';
+/* Required by actions, infolists, forms, schemas and tables */
+@import '../../vendor/filament/schemas/resources/css/index.css';
+/* Required by tables */
+@import '../../vendor/filament/tables/resources/css/index.css';
+/* Required by widgets */
+@import '../../vendor/filament/widgets/resources/css/index.css';
+
+@source '../views';
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
+@source '../../vendor/livewire/flux/stubs/**/*.blade.php';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --color-zinc-50: var(--color-slate-50);
+    --color-zinc-100: var(--color-slate-100);
+    --color-zinc-200: var(--color-slate-200);
+    --color-zinc-300: var(--color-slate-300);
+    --color-zinc-400: var(--color-slate-400);
+    --color-zinc-500: var(--color-slate-500);
+    --color-zinc-600: var(--color-slate-600);
+    --color-zinc-700: var(--color-slate-700);
+    --color-zinc-800: var(--color-slate-800);
+    --color-zinc-900: var(--color-slate-900);
+    --color-zinc-950: var(--color-slate-950);
+
+    /* Flux accent — keep aligned with App\Support\Theme::PRIMARY_HEX (see Theme.php). */
+    --color-accent: var(--color-pink-600);
+    --color-accent-content: var(--color-pink-600);
+    --color-accent-foreground: var(--color-white);
+
+    /* Chart series — shared by probe cards, alert sliders, legend, and Chart.js. */
+    --color-chart-food: var(--color-teal-400);
+    --color-chart-bbq: var(--color-amber-600);
+    --color-chart-note: var(--color-accent-content);
+    --color-chart-food-label: var(--color-teal-800);
+    --color-chart-bbq-label: var(--color-amber-900);
+
+    /* Shared card surface — used by .cook-card, Filament sections/tables, push notifications. */
+    --color-surface: color-mix(in oklab, var(--color-neutral-50) 50%, transparent);
+    /* Solid equivalent of --color-surface over the Flux page background (body: white). */
+    --color-surface-opaque: color-mix(in oklab, var(--color-neutral-50) 50%, var(--color-white));
+    --color-surface-border: var(--color-neutral-200);
+}
+
+@layer theme {
+    .dark {
+        --color-accent: var(--color-pink-600);
+        --color-accent-content: var(--color-pink-400);
+        --color-accent-foreground: var(--color-white);
+
+        --color-chart-food: var(--color-teal-300);
+        --color-chart-bbq: var(--color-amber-500);
+        --color-chart-note: var(--color-accent-content);
+        --color-chart-food-label: var(--color-teal-300);
+        --color-chart-bbq-label: var(--color-amber-300);
+
+        --color-surface: color-mix(in oklab, var(--color-neutral-900) 50%, transparent);
+        /* Solid equivalent of --color-surface over the Flux page background (body: zinc-800). */
+        --color-surface-opaque: color-mix(in oklab, var(--color-neutral-900) 50%, var(--color-zinc-800));
+        --color-surface-border: var(--color-neutral-700);
+    }
+}
+
+@layer base {
+
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-gray-200, currentColor);
+    }
+}
+
+[data-flux-field]:not(ui-radio, ui-checkbox) {
+    @apply grid gap-2;
+}
+
+[data-flux-label] {
+    @apply  !mb-0 !leading-tight;
+}
+
+input:focus[data-flux-control],
+textarea:focus[data-flux-control],
+select:focus[data-flux-control] {
+    @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground dark:ring-offset-0;
+}
+
+/* \[:where(&)\]:size-4 {
+    @apply size-4;
+} */
+
+p.fi-ta-text-description,
+.fi-ta-text.cook-list-title-only .fi-ta-text-item {
+    color: var(--color-zinc-800);
+    font-weight: 500;
+}
+
+.dark p.fi-ta-text-description,
+.dark .fi-ta-text.cook-list-title-only .fi-ta-text-item {
+    color: var(--color-white);
+}
+
+.fi-section:not(.fi-section-not-contained):not(.fi-aside),
+.fi-section:not(.fi-section-not-contained).fi-aside > .fi-section-content-ctn,
+.fi-ta-ctn {
+    @apply border shadow-none ring-0;
+    background-color: var(--color-surface);
+    border-color: var(--color-surface-border);
+}
+
+.fi-dropdown-panel,
+.fi-modal > .fi-modal-window-ctn > .fi-modal-window {
+    @apply border shadow-none ring-0;
+    background-color: var(--color-surface-opaque);
+    border-color: var(--color-surface-border);
+}
+
+.fi-dropdown-panel:not(.fi-dropdown-list) {
+    @apply divide-[var(--color-surface-border)];
+}
+
+.fi-modal.fi-modal-has-sticky-header
+    > .fi-modal-window-ctn
+    > .fi-modal-window
+    > .fi-modal-header,
+.fi-modal.fi-modal-has-sticky-footer
+    > .fi-modal-window-ctn
+    > .fi-modal-window
+    > .fi-modal-footer {
+    background-color: var(--color-surface-opaque);
+    border-color: var(--color-surface-border);
+}
+
+/*
+    Custom-added
+ */
+
+#cook-description.fi-prose {
+    @apply text-base leading-relaxed;
+}
+
+#cook-description a {
+    color: var(--color-accent-content);
+    font-weight: initial;
+    text-decoration-color: var(--color-accent-content);
+}
+
+#cook-description ul {
+    @apply list-disc ps-6;
+}
+
+#cook-description ol {
+    @apply list-decimal ps-6;
+}
+
+#cook-description li + li {
+    @apply mt-1;
+}
+
+#cook-description p + p {
+    @apply mt-4;
+}
+
+.cook-description:not(.is-processed) img {
+    @apply max-h-24 max-w-24 cursor-pointer rounded-lg object-cover;
+}
+
+.cook-description-gallery {
+    @apply mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5;
+
+    /* fi-prose adds margin-top between siblings; reset inside the grid. */
+    > * + * {
+        margin-top: 0;
+    }
+}
+
+.cook-description-thumb {
+    @apply aspect-square w-full overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 p-0 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:border-zinc-700 dark:bg-zinc-800;
+}
+
+.cook-description-thumb img {
+    @apply size-full object-cover;
+}
+
+.cook-description-lightbox-caption {
+    @apply absolute inset-x-0 bottom-0 rounded-b-lg bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pt-10 pb-4 text-center text-sm text-white;
+}
+
+.food-slider .noUi-connect {
+    background-color: var(--color-chart-food);
+}
+
+.bbq-slider .noUi-connect {
+    background-color: var(--color-chart-bbq);
+}
+
+[data-flux-main] {
+    @apply max-lg:!p-3;
+}
+
+[data-flux-container] {
+    @apply max-lg:!px-1.5;
+}
+
+.cook-chart {
+    @apply relative h-125;
+}
+
+@media (pointer: coarse) {
+    .cook-chart canvas {
+        touch-action: pan-y;
+    }
+
+    .cook-chart canvas.cook-chart-canvas--zoomed {
+        touch-action: none;
+    }
+}
+
+.cook-chart-overlay {
+    @apply absolute inset-0 flex items-center justify-center rounded-lg;
+    background-color: var(--color-surface-opaque);
+}
+
+.cook-card {
+    @apply rounded-xl border p-4 sm:p-5;
+    background-color: var(--color-surface);
+    border-color: var(--color-surface-border);
+}
+
+.cook-probe-card {
+    @apply rounded-xl border p-4;
+}
+
+.cook-probe-card--food {
+    @apply border-chart-food/25 bg-chart-food/10;
+}
+
+.cook-probe-card--bbq {
+    @apply border-chart-bbq/25 bg-chart-bbq/10;
+}
+
+.cook-probe-card-label {
+    @apply font-medium;
+}
+
+.cook-probe-card--food .cook-probe-card-label {
+    color: var(--color-chart-food-label);
+}
+
+.cook-probe-card--bbq .cook-probe-card-label {
+    color: var(--color-chart-bbq-label);
+}
+
+.cook-probe-card-value {
+    @apply mt-1 text-3xl font-semibold tabular-nums tracking-tight text-zinc-900 dark:text-zinc-100;
+}
+
+.stats-cards {
+    @apply grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4;
+}
+
+.stats-card {
+    @apply flex min-h-36 flex-col rounded-xl border-2 p-6;
+}
+
+.stats-card-header {
+    @apply flex h-12 shrink-0 items-center gap-3;
+}
+
+.stats-card-icon {
+    @apply flex size-10 shrink-0 items-center justify-center rounded-lg;
+}
+
+.stats-card-label {
+    @apply min-w-0 font-semibold uppercase leading-tight tracking-wide;
+}
+
+.stats-card-value {
+    @apply mt-4 flex flex-1 items-end text-3xl font-bold leading-tight tabular-nums tracking-tight;
+}
+
+.stats-card--cooks {
+    @apply border-orange-500/30 bg-orange-50 dark:border-orange-400/30 dark:bg-orange-950/20;
+}
+
+.stats-card--cooks .stats-card-icon {
+    @apply bg-orange-500/15 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300;
+}
+
+.stats-card--cooks .stats-card-label {
+    @apply text-orange-800 dark:text-orange-300;
+}
+
+.stats-card--cooks .stats-card-value {
+    @apply text-orange-950 dark:text-orange-100;
+}
+
+.stats-card--total-time {
+    @apply border-teal-500/30 bg-teal-50 dark:border-teal-400/30 dark:bg-teal-950/20;
+}
+
+.stats-card--total-time .stats-card-icon {
+    @apply bg-teal-500/15 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300;
+}
+
+.stats-card--total-time .stats-card-label {
+    @apply text-teal-800 dark:text-teal-300;
+}
+
+.stats-card--total-time .stats-card-value {
+    @apply text-teal-950 dark:text-teal-100;
+}
+
+.stats-card--average-time {
+    @apply border-violet-500/30 bg-violet-50 dark:border-violet-400/30 dark:bg-violet-950/20;
+}
+
+.stats-card--average-time .stats-card-icon {
+    @apply bg-violet-500/15 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300;
+}
+
+.stats-card--average-time .stats-card-label {
+    @apply text-violet-800 dark:text-violet-300;
+}
+
+.stats-card--average-time .stats-card-value {
+    @apply text-violet-950 dark:text-violet-100;
+}
+
+.stats-card--readings {
+    @apply border-sky-500/30 bg-sky-50 dark:border-sky-400/30 dark:bg-sky-950/20;
+}
+
+.stats-card--readings .stats-card-icon {
+    @apply bg-sky-500/15 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300;
+}
+
+.stats-card--readings .stats-card-label {
+    @apply text-sky-800 dark:text-sky-300;
+}
+
+.stats-card--readings .stats-card-value {
+    @apply text-sky-950 dark:text-sky-100;
+}
+
+.cook-chart-panel-header {
+    @apply mb-3 flex items-start justify-between gap-2;
+}
+
+.cook-chart-shell {
+    @apply relative;
+}
+
+.cook-chart-menu {
+    @apply absolute top-0 end-0 z-10;
+}
+
+.cook-chart-legend-bar {
+    @apply mb-2 flex min-h-8 items-center justify-between gap-3;
+}
+
+.cook-chart-legend-bar__series {
+    @apply flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm;
+}
+
+.cook-chart-legend-bar__zoom {
+    @apply flex min-w-24 shrink-0 items-center justify-end lg:min-w-36;
+}
+
+.cook-chart-legend-zoom-hint {
+    @apply text-right text-zinc-500 dark:text-zinc-400;
+}
+
+.cook-chart-legend-item {
+    @apply inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-medium;
+}
+
+.cook-chart-legend-item.is-hidden {
+    @apply opacity-40 line-through;
+}
+
+.cook-chart-legend-item.is-hidden .cook-chart-legend-swatch {
+    @apply opacity-40;
+}
+
+.cook-chart-legend-item:focus-visible {
+    @apply rounded-sm outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground dark:ring-offset-0;
+}
+
+.cook-chart-legend-swatch {
+    @apply size-2.5 shrink-0 rounded-sm;
+}
+
+.cook-chart-legend-item--food .cook-chart-legend-swatch {
+    @apply bg-chart-food;
+}
+
+.cook-chart-legend-item--food {
+    color: var(--color-chart-food-label);
+}
+
+.cook-chart-legend-item--bbq .cook-chart-legend-swatch {
+    @apply bg-chart-bbq;
+}
+
+.cook-chart-legend-item--bbq {
+    color: var(--color-chart-bbq-label);
+}
+
+.cook-chart-legend-note-hint {
+    @apply inline-flex items-center gap-1.5 text-sm font-medium text-zinc-500 dark:text-zinc-400;
+}
+
+.cook-chart-legend-note-hint__marker {
+    @apply size-2.5 shrink-0 rotate-45 rounded-sm;
+    background-color: var(--color-chart-note);
+}
+
+.cook-chart-selection-overlay {
+    @apply pointer-events-none absolute border-x border-zinc-400/50 bg-zinc-400/20 dark:border-zinc-500/50 dark:bg-zinc-500/20;
+}
+
+.cook-showcase-notes {
+    @apply px-1 sm:px-2;
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 896px) {
+    .cook-chart-viewport {
+        /* Push description/buttons below the first viewport; header not included. */
+        min-height: 100dvh;
+    }
+
+    .cook-chart-viewport [data-flux-heading] {
+        @apply my-0.5 text-xl leading-tight;
+    }
+
+    .cook-chart-viewport [data-flux-text] {
+        @apply my-0.5 leading-snug;
+    }
+
+    .cook-chart-viewport .cook-chart-panel-header {
+        @apply mb-2;
+    }
+
+    .cook-chart-viewport .cook-chart-legend-bar {
+        @apply mb-2;
+    }
+
+    .cook-chart-viewport .cook-showcase-notes {
+        @apply px-0;
+    }
+
+    .cook-chart-viewport .cook-chart {
+        /* Fill landscape viewport minus title/metadata/panel chrome; cap at portrait h-125 (31.25rem). */
+        height: clamp(12rem, calc(100dvh - 7rem), 31.25rem);
+    }
+}
+
+.offline-status-banner {
+    @apply pointer-events-none fixed inset-x-0 bottom-0 z-50 bg-amber-600 px-4 py-2 text-center text-sm font-medium text-white;
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+html:has(.offline-status-banner:not([hidden])) body {
+    padding-bottom: 3rem;
+}
+
+.offline-status-banner[hidden] {
+    display: none;
+}
+
+/*
+ * Livewire navigate progress bar — Firefox iOS GradientProgressBar colors.
+ * Source: mozilla-mobile/firefox-ios
+ *   - focus-ios/.../Colors.xcassets/GradientFirst|Second|Third.colorset
+ *   - BrowserKit/Sources/Common/Theming/FxColors.swift (Violet50, Pink40, Orange50, Yellow20)
+ */
+:root {
+    --firefox-progress-violet-50: #9059ff;
+    --firefox-progress-pink-40: #ff4aa2;
+    --firefox-progress-orange-50: #ff7139;
+    --firefox-progress-yellow-20: #ffea80;
+}
+
+#nprogress .bar {
+    background: linear-gradient(
+        90deg,
+        var(--firefox-progress-violet-50) 0%,
+        var(--firefox-progress-pink-40) 33%,
+        var(--firefox-progress-orange-50) 66%,
+        var(--firefox-progress-yellow-20) 100%
+    ) !important;
+    height: 3px !important;
+}
+
+#nprogress .peg {
+    box-shadow: none !important;
+}
