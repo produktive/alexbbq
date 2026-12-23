@@ -295,7 +295,6 @@ export default function cookChart(initialData, canModify = false, live = false, 
     let chartUpdateListener = null;
     let chartRefreshListener = null;
     let themeObserver = null;
-    let resettingZoomWithAnimation = false;
     const shouldLazyLoad = initialData === null && cookId !== null;
     const touchEditing = window.matchMedia('(pointer: coarse)').matches;
 
@@ -491,13 +490,7 @@ export default function cookChart(initialData, canModify = false, live = false, 
                                     enabled: explore,
                                 },
                                 onZoom: () => this.syncZoomState(),
-                                onZoomComplete: () => {
-                                    if (resettingZoomWithAnimation) {
-                                        return;
-                                    }
-
-                                    this.syncZoomState();
-                                },
+                                onZoomComplete: () => this.syncZoomState(),
                             },
                         },
                         tooltip: {
@@ -541,11 +534,6 @@ export default function cookChart(initialData, canModify = false, live = false, 
             this.syncZoomState();
             this.syncLegendVisibility();
             this.syncNotedReadings();
-
-            if (this.chartXIsZoomed()) {
-                chart.resetZoom('none');
-                this.syncZoomState();
-            }
         },
 
         exploreActive() {
@@ -622,46 +610,15 @@ export default function cookChart(initialData, canModify = false, live = false, 
             this.syncZoomState();
         },
 
-        zoomAnimationDurationMs() {
-            if (! chart || chart.options.animation === false || chart._animationsDisabled) {
-                return 0;
-            }
-
-            const animation = chart.options.animation;
-
-            if (typeof animation === 'object' && animation.duration != null) {
-                return animation.duration;
-            }
-
-            return 1000;
-        },
-
-        scheduleZoomStateSyncAfterAnimation() {
-            const duration = this.zoomAnimationDurationMs();
-
-            if (duration <= 0) {
-                this.syncZoomState();
-                this.syncZoomPanState();
-
-                return;
-            }
-
-            resettingZoomWithAnimation = true;
-
-            window.setTimeout(() => {
-                resettingZoomWithAnimation = false;
-                this.syncZoomState();
-                this.syncZoomPanState();
-            }, duration);
-        },
-
         resetZoom() {
-            if (! this.chartXIsZoomed()) {
+            if (! chart) {
                 return;
             }
 
-            chart.resetZoom();
-            this.scheduleZoomStateSyncAfterAnimation();
+            // Readings may have extended the full range while the viewport was pinned.
+            chart.resetZoom('none');
+            this.captureOriginalXBounds();
+            this.syncZoomPanState();
         },
 
         toggleDataset(datasetIndex) {
@@ -1210,8 +1167,7 @@ export default function cookChart(initialData, canModify = false, live = false, 
             if (xBounds) {
                 chart.zoomScale('x', xBounds, 'none');
             } else if (preserveZoom) {
-                chart.resetZoom('none');
-                this.captureOriginalXBounds();
+                this.resetZoom();
             } else {
                 delete chart.options.scales.x.min;
                 delete chart.options.scales.x.max;
