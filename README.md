@@ -17,6 +17,7 @@ Built with **Laravel 13**, **Livewire 4**, **Filament 5**, and **Livewire Flux**
   - [Quick setup (local dev)](#quick-setup-local-dev)
   - [Local development (Laravel Herd)](#local-development-laravel-herd)
   - [Create an admin user](#create-an-admin-user)
+  - [Database transfers](#database-transfers)
   - [Push notifications](#push-notifications)
 - [Configuration](#configuration)
 - [Development](#development)
@@ -347,6 +348,29 @@ php artisan db:seed
 | Password | `password` |
 
 Change the password after first login. Registration is disabled — this is intended as a single-user or small household deployment.
+
+### Database transfers
+
+Open **Settings → Database** as the database administrator (user ID 1 by default, configurable with `DB_ADMIN_USER_ID`). Each action requires your current password. Only import trusted files. Keep SQLite snapshots private because they include credentials and session data.
+
+- **Download database** creates a consistent SQLite snapshot, including committed writes in the WAL. Avoid copying the live SQLite file directly.
+- **Restore database** replaces accounts, settings, passkeys, push subscriptions, smokers, cooks and readings. Use matching table layouts and finish any active cook on both installations first. Check that the configured admin ID belongs to the intended person in the backup. Sign in with the restored password afterward. Passkeys may be tied to the original domain.
+- **Download a cook** exports a finished cook as JSON. **Import a cook** adds a new copy under your account, including readings and notes. It matches a smoker by name or creates one. Repeated imports create additional copies.
+
+Both formats include referenced cook photos. SQLite snapshots store them in a backup-only table and cook JSON embeds them as base64. Imports write independent copies under `storage/app/public/cooks/descriptions` and use site-relative image URLs. Run `php artisan storage:link` if this directory is not served. Older backups require the original photos to already exist locally. Missing or invalid attachments cancel the transfer. Web uploads are limited by PHP and the app (128 MiB for SQLite and 8 MiB for JSON).
+
+#### Pull production over SSH
+
+Connect to the home network or WireGuard. From the local project root, substitute your SSH destination and run these commands with SQLite installed on both machines.
+
+```bash
+snapshot=$(bash deploy/pull-database.sh pi@bbqpi.local) &&
+php artisan bbq:restore "$snapshot"
+```
+
+The helper reads `/var/www/alexbbq/database/database.sqlite` through SQLite’s backup API and removes the temporary remote copy. It retrieves referenced images over SSH and embeds them locally. The restore command asks for confirmation. You can also use it for files larger than PHP allows.
+
+Both restore methods save the previous local database in `storage/app/database-backups/` before replacing records in a transaction. They retain local migrations and schema, clear database sessions, reset tokens and caches, and leave `.env` unchanged. To undo a restore, run `php artisan bbq:restore storage/app/database-backups/<previous-file>.sqlite`. Remove old private backups when no longer needed.
 
 ### Push notifications
 

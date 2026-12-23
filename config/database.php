@@ -4,6 +4,8 @@ use Illuminate\Support\Str;
 use Pdo\Mysql;
 
 return [
+    'admin_user_id' => (int) env('DB_ADMIN_USER_ID', 1),
+    'backup_directory' => storage_path('app/database-backups'),
 
     /*
     |--------------------------------------------------------------------------

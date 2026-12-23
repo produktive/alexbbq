@@ -14,7 +14,6 @@
         "screenshots": "node scripts/capture-readme-screenshots.mjs"
     },
     "dependencies": {
-        "@jsquash/webp": "^1.5.0",
         "@laravel/passkeys": "^0.2.0",
         "@tailwindcss/vite": "^4.1.11",
         "chart.js": "^4.5.1",

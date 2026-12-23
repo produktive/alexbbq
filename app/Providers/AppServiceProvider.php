@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Http\Responses\PasskeyLoginResponse;
 use App\Models\Cook;
+use App\Models\User;
 use App\Observers\CookObserver;
 use App\Support\Theme;
 use App\Support\WebPushResultRecorder;
@@ -13,6 +14,7 @@ use Filament\Support\Facades\FilamentView;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -37,6 +39,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Gate::define('manage-database', fn (User $user) => $user->getKey() === config('database.admin_user_id'));
+
         Cook::observe(CookObserver::class);
 
         FilamentColor::register([

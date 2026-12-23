@@ -6,9 +6,6 @@ export const COOK_DESCRIPTION_UPLOAD_SELECTOR = '[data-cook-description-image-up
 
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif']);
 
-let wasmWebpEncoderPromise = null;
-let canvasWebpEncodeSupported = null;
-
 export function isImageUploadFile(file) {
     if (! (file instanceof File)) {
         return false;
@@ -44,38 +41,6 @@ function scaleDimensions(width, height, maxWidth, maxHeight) {
         width: Math.max(1, Math.round(width * scale)),
         height: Math.max(1, Math.round(height * scale)),
     };
-}
-
-function canvasToBlob(canvas, type, quality) {
-    return new Promise((resolve) => {
-        canvas.toBlob(resolve, type, quality);
-    });
-}
-
-function supportsCanvasWebpEncode() {
-    if (canvasWebpEncodeSupported !== null) {
-        return canvasWebpEncodeSupported;
-    }
-
-    try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 1;
-        canvas.height = 1;
-
-        canvasWebpEncodeSupported = canvas.toDataURL('image/webp').startsWith('data:image/webp');
-    } catch {
-        canvasWebpEncodeSupported = false;
-    }
-
-    return canvasWebpEncodeSupported;
-}
-
-function loadWasmWebpEncoder() {
-    if (! wasmWebpEncoderPromise) {
-        wasmWebpEncoderPromise = import('@jsquash/webp').then((module) => module.encode);
-    }
-
-    return wasmWebpEncoderPromise;
 }
 
 async function loadImageSource(file) {
@@ -126,79 +91,27 @@ async function loadImageSource(file) {
     }
 }
 
-async function encodeWebpViaCanvas(canvas) {
-    for (let quality = 0.85; quality >= 0.45; quality -= 0.05) {
-        const blob = await canvasToBlob(canvas, 'image/webp', quality);
-
-        if (blob instanceof Blob && blob.size > 0 && blob.size <= COOK_DESCRIPTION_IMAGE_MAX_BYTES) {
-            return { blob, extension: 'webp', type: 'image/webp' };
-        }
-    }
-
-    return null;
-}
-
-async function encodeWebpViaWasm(canvas) {
-    const context = canvas.getContext('2d');
-
-    if (! context) {
-        return null;
-    }
-
-    let encode;
-
-    try {
-        encode = await loadWasmWebpEncoder();
-    } catch {
-        return null;
-    }
-
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-
-    for (let quality = 85; quality >= 45; quality -= 5) {
-        try {
-            const webpBuffer = await encode(imageData, { quality });
-            const blob = new Blob([webpBuffer], { type: 'image/webp' });
-
-            if (blob.size <= COOK_DESCRIPTION_IMAGE_MAX_BYTES) {
-                return { blob, extension: 'webp', type: 'image/webp' };
-            }
-        } catch {
-            continue;
-        }
-    }
-
-    return null;
-}
-
-async function encodeJpegUnderBudget(canvas) {
-    for (let quality = 0.85; quality >= 0.45; quality -= 0.05) {
-        const blob = await canvasToBlob(canvas, 'image/jpeg', quality);
-
-        if (blob && blob.size <= COOK_DESCRIPTION_IMAGE_MAX_BYTES) {
-            return { blob, extension: 'jpg', type: 'image/jpeg' };
-        }
-    }
-
-    return null;
-}
-
 async function encodeUnderBudget(canvas) {
-    if (supportsCanvasWebpEncode()) {
-        const canvasWebp = await encodeWebpViaCanvas(canvas);
+    // Default canvas PNG preserves transparency. PNG ignores the quality parameter.
+    while (true) {
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve));
 
-        if (canvasWebp) {
-            return canvasWebp;
+        if (! blob?.size || blob.size <= COOK_DESCRIPTION_IMAGE_MAX_BYTES) {
+            return blob?.size ? blob : null;
         }
+
+        const scale = Math.sqrt(COOK_DESCRIPTION_IMAGE_MAX_BYTES / blob.size) * 0.95;
+        const next = document.createElement('canvas');
+        next.width = Math.max(1, Math.floor(canvas.width * scale));
+        next.height = Math.max(1, Math.floor(canvas.height * scale));
+
+        if (next.width === canvas.width && next.height === canvas.height) {
+            return null;
+        }
+
+        next.getContext('2d').drawImage(canvas, 0, 0, next.width, next.height);
+        canvas = next;
     }
-
-    const wasmWebp = await encodeWebpViaWasm(canvas);
-
-    if (wasmWebp) {
-        return wasmWebp;
-    }
-
-    return encodeJpegUnderBudget(canvas);
 }
 
 export async function optimizeCookDescriptionImage(file) {
@@ -214,18 +127,6 @@ export async function optimizeCookDescriptionImage(file) {
         throw new Error('GIF images must be 2 MB or smaller.');
     }
 
-    if (file.size <= COOK_DESCRIPTION_IMAGE_MAX_BYTES && file.type === 'image/webp') {
-        const source = await loadImageSource(file);
-
-        try {
-            if (source.width <= COOK_DESCRIPTION_IMAGE_MAX_WIDTH && source.height <= COOK_DESCRIPTION_IMAGE_MAX_HEIGHT) {
-                return file;
-            }
-        } finally {
-            source.close();
-        }
-    }
-
     const source = await loadImageSource(file);
 
     try {
@@ -235,6 +136,11 @@ export async function optimizeCookDescriptionImage(file) {
             COOK_DESCRIPTION_IMAGE_MAX_WIDTH,
             COOK_DESCRIPTION_IMAGE_MAX_HEIGHT,
         );
+
+        if (file.size <= COOK_DESCRIPTION_IMAGE_MAX_BYTES && width === source.width && height === source.height
+            && ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            return file;
+        }
 
         const canvas = document.createElement('canvas');
         canvas.width = width;
@@ -246,10 +152,6 @@ export async function optimizeCookDescriptionImage(file) {
             throw new Error('Could not process this image.');
         }
 
-        if (file.type === 'image/png') {
-            context.clearRect(0, 0, width, height);
-        }
-
         source.draw(context, width, height);
 
         const encoded = await encodeUnderBudget(canvas);
@@ -259,8 +161,8 @@ export async function optimizeCookDescriptionImage(file) {
         }
 
         return new File(
-            [encoded.blob],
-            swapExtension(file.name, encoded.extension),
+            [encoded],
+            swapExtension(file.name, 'png'),
             { type: encoded.type, lastModified: Date.now() },
         );
     } finally {
