@@ -256,7 +256,8 @@ MAVERICK_SCRIPT=${APP_DIR}/maverick.sh
 MAVERICK_USE_SUDO=true
 EOF
         if [[ "$HOSTING_MODE" == tunnel ]]; then
-            printf '%s\n' CLOUDFLARE_API_TOKEN= CLOUDFLARE_ZONE_ID= CLOUDFLARE_DNS_RECORD=
+            # Clear existing DDNS credentials without adding keys to new tunnel installs.
+            awk -F= '/^CLOUDFLARE_(API_TOKEN|ZONE_ID|DNS_RECORD)=/ { print $1 "=" }' "$APP_DIR/.env"
         elif [[ "$SKIP_DDNS" == 1 ]]; then
             printf 'CLOUDFLARE_API_TOKEN=%s\n' "$CLOUDFLARE_API_TOKEN"
         else

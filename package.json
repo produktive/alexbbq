@@ -26,11 +26,6 @@
         "tailwindcss": "^4.0.7",
         "vite": "^8.0.0"
     },
-    "optionalDependencies": {
-        "@rollup/rollup-linux-x64-gnu": "5.0.4",
-        "@tailwindcss/oxide-linux-x64-gnu": "^4.0.1",
-        "lightningcss-linux-x64-gnu": "^1.29.1"
-    },
     "devDependencies": {
         "fontaine": "^0.8.1",
         "playwright": "^1.66.1",

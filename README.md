@@ -390,7 +390,7 @@ Enable push notifications from **Alerts** in the app after signing in.
 
 ## Configuration
 
-Key environment variables (see `.env.example` for the full list):
+The minimal `.env.example` covers local setup. The Pi installer adds production settings. Optional overrides include the following.
 
 | Variable | Description |
 |----------|-------------|
@@ -410,7 +410,7 @@ Key environment variables (see `.env.example` for the full list):
 | `MAVERICK_FAKE_INTERVAL` | Seconds between simulated readings (default: `12`) |
 | `MAVERICK_FAKE_BBQ_TARGET` | Simulated pit temperature target °F (default: `225`) |
 | `PWA_*` | PWA manifest overrides (`PWA_DESCRIPTION`, `PWA_THEME_COLOR`, `PWA_SHORT_NAME`, etc.; see `config/pwa.php`) |
-| `CLOUDFLARE_*` | Direct hosting uses these settings for DDNS and writes the DNS token to a Caddy systemd drop-in. Leave them blank for tunnels. |
+| `CLOUDFLARE_*` | Direct hosting uses these settings for DDNS and writes the DNS token to a Caddy systemd drop-in. Omit them for tunnels. |
 
 ---
 
@@ -534,6 +534,23 @@ Select **Save**.
 #### 3. Verify public access
 
 Test `https://bbq.example.com/up`, then verify login and live readings. No DDNS, public IP tracking or inbound port forwarding is required. On another network, reconnect the Pi to the internet.
+
+### Change the tunnel hostname
+
+For a Pi using the installer’s tunnel configuration, choose a time between cooks. Confirm you can log in with a password because passkeys are tied to the old hostname.
+
+1. Add the new published application route on the existing tunnel with service `http://127.0.0.1:8080` and preserve the Host header. Manually create or update the proxied CNAME for the new hostname using the same tunnel ID. Changing an existing record redirects its traffic.
+2. Run the following on the Pi, substituting the new hostname.
+
+   ```bash
+   cd /var/www/alexbbq
+   sudo ./deploy/change-domain.sh bbq.example.com
+   curl -I https://bbq.example.com/up
+   ```
+
+3. Check for HTTP 200, sign in and verify live updates. Register passkeys and push notifications again, and reinstall the PWA if used. Retire the old route and DNS record once verified.
+
+The command updates `.env` and the installed Caddyfile, refreshes Laravel configuration, reloads Caddy and restarts Reverb. It saves private backups under `/var/backups/alexbbq/` and rolls back if a service update or local health check fails. Cloudflare changes are manual. To revert after a successful local change, run the command with the previous hostname and restore its route and DNS record.
 
 ### Migrate an existing installation
 
