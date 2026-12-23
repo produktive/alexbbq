@@ -489,12 +489,16 @@ cd /var/www/alexbbq
 ```bash
 sudo DOMAIN=bbq.example.com ./deploy/install-pi-production.sh
 sudo systemctl is-active cloudflared
-curl -i -H 'Host: bbq.example.com' http://127.0.0.1:8080/up
+grep '^http://' /etc/caddy/Caddyfile
 ```
+
+Run the **Verify locally** command printed by the installer and check for HTTP 200. Use the same port for the Cloudflare route. The installer keeps the installed Caddy port when available. Otherwise it tries 8080, skips Reverb on 8081, then checks 8082 through 8180. For example, if Pi-hole occupies 8080, the origin will normally be `http://127.0.0.1:8082`. The Caddyfile shown above identifies the selected port after installation.
+
+To request a specific free port, run `sudo DOMAIN=bbq.example.com CADDY_PORT=9000 ./deploy/install-pi-production.sh`. The installer rejects occupied ports, 8081 and values outside 1024–65535. If the origin changes, update the tunnel route in Cloudflare.
 
 The installer reuses an existing `cloudflared.service`. Otherwise it installs [Cloudflare’s apt package](https://pkg.cloudflare.com/), prompts privately for the tunnel token and stores it in `/etc/cloudflared/alexbbq.token` with mode 0600. For unattended setup, supply `TUNNEL_TOKEN_FILE=/path/to/private/file` after `sudo`. The service reads the token through a systemd credential. Keep it out of the project and Laravel’s `.env`.
 
-The installer also sets up PHP, Composer, SQLite, Laravel, Caddy, Reverb and the receiver. The Pi uses the committed frontend assets. Skip npm and `composer setup`. Expect `active` and HTTP 200 above. Check that Cloudflare shows the tunnel as **Healthy**.
+The installer also sets up PHP, Composer, SQLite, Laravel, Caddy, Reverb and the receiver. The Pi uses the committed frontend assets. Skip npm and `composer setup`. Expect `active` for the connector. Check that Cloudflare shows the tunnel as **Healthy**.
 
 **First login** — If the users table is empty, the installer creates `admin@admin.com` with password `password`. Restrict public access while setting up the site and change the password under **Settings → Security** before opening access.
 
@@ -510,7 +514,7 @@ In **Networking → Tunnels**, select the tunnel, then **Routes → Add route �
 | Domain | `example.com` |
 | Path | Leave blank |
 | Service type | **HTTP** |
-| URL | `127.0.0.1:8080` |
+| URL | `127.0.0.1:<selected port>` (for example `127.0.0.1:8082`) |
 | HTTP Host Header | Leave unset to preserve the public hostname |
 
 Use one route for the dashboard and live WebSockets. Enable HTTPS redirects at Cloudflare for this hostname. Visitors use HTTPS. The HTTP connection between the connector and Caddy stays on the Pi. Reverb listens privately on port 8081.
@@ -539,7 +543,7 @@ Test `https://bbq.example.com/up`, then verify login and live readings. No DDNS,
 
 For a Pi using the installer’s tunnel configuration, choose a time between cooks. Confirm you can log in with a password because passkeys are tied to the old hostname.
 
-1. Add the new published application route on the existing tunnel with service `http://127.0.0.1:8080` and preserve the Host header. Manually create or update the proxied CNAME for the new hostname using the same tunnel ID. Changing an existing record redirects its traffic.
+1. Add the new published application route on the existing tunnel using the current HTTP service and port (check `grep '^http://' /etc/caddy/Caddyfile`) and preserve the Host header. Manually create or update the proxied CNAME for the new hostname using the same tunnel ID. Changing an existing record redirects its traffic.
 2. Run the following on the Pi, substituting the new hostname.
 
    ```bash
@@ -556,7 +560,7 @@ The command updates `.env` and the installed Caddyfile, refreshes Laravel config
 
 Back up the database, `.env` and custom service files before updating. Plan for brief downtime while changing the origin. From the updated checkout, run the [tunnel installer](#cloudflare-tunnel) with your existing public hostname and original app owner. If necessary, set `APP_USER` explicitly.
 
-- If the existing tunnel points to `https://127.0.0.1:443`, keep that route until the installer switches Caddy. After the local health check succeeds, edit the same route to **HTTP** with URL `127.0.0.1:8080`. Clear the old **Origin Server Name** override. Keep the hostname, tunnel and CNAME.
+- If the existing tunnel points to `https://127.0.0.1:443`, keep that route until the installer switches Caddy. After the local health check succeeds, edit the same route to **HTTP** with the loopback URL printed by the installer. Clear the old **Origin Server Name** override. Keep the hostname, tunnel and CNAME.
 - The installer preserves SQLite and an existing app key. It clears the app's DNS credentials, removes the old installer-generated Caddy token drop-in and removes the standard DDNS cron entry for this checkout and user. Check `crontab -l` for custom jobs. Previously installed custom Caddy binaries and package diversions remain in place.
 - After public verification, retire only router forwards and DNS API tokens dedicated to the old setup. Keep the tunnel token and connector active.
 
@@ -628,7 +632,7 @@ Expect three `active` lines. Only direct hosting needs `caddy list-modules | gre
 | Symptom | Action |
 |---|---|
 | Hostname does not resolve | Check the proxied CNAME and Tunnel ID in [Publish the hostname](#publish-the-hostname). |
-| Tunnel offline or HTTP 502 | Check `sudo journalctl -u cloudflared -n 50 --no-pager` and the local health check. Confirm the service is HTTP on port 8080 and the connector is on the Pi. |
+| Tunnel offline or HTTP 502 | Check `sudo journalctl -u cloudflared -n 50 --no-pager` and the local health check. Confirm the service is HTTP on the selected Caddy port and the connector is on the Pi. |
 | Direct hosting — Caddy reports `Illegal instruction` or lacks the Cloudflare module | Run `sudo ./deploy/install-caddy-armv6.sh` followed by `sudo systemctl restart caddy`. The historical script name covers all supported architectures. Use the same steps to upgrade the plugin binary. Apt maintains the service files. |
 | Direct hosting — Caddy reports an empty API token | Check `/etc/systemd/system/caddy.service.d/cloudflare.conf`. After editing, run `sudo systemctl daemon-reload` and `sudo systemctl restart caddy`. |
 | Port 80 or 443 is busy | Identify the listener with `sudo ss -ltnp`. Manage Caddy with systemd to avoid starting a second instance. |

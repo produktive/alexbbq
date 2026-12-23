@@ -16,6 +16,7 @@
 #   CLOUDFLARE_DNS_RECORD=...     (optional — defaults to DOMAIN)
 #   SKIP_DDNS=1                   (skip Cloudflare DDNS cron setup)
 #   SKIP_MAVERICK=1               (skip receiver daemon build)
+#   CADDY_PORT=8082              (optional fixed tunnel port, excluding 8081)
 #   SKIP_CADDY=1                 (skip Caddy install — already configured)
 #   GPIO_BACKEND=auto            (auto, gpiod or pigpio)
 #
@@ -28,6 +29,8 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="${APP_DIR:-$DIR}"
 source "$DIR/deploy/update-env.sh"
+source "$DIR/deploy/tunnel-port.sh"
+CADDY_PORT="${CADDY_PORT:-}"
 APP_USER="${APP_USER:-${SUDO_USER:-pi}}"
 DOMAIN="${DOMAIN:-}"
 HOSTING_MODE="${HOSTING_MODE:-tunnel}"
@@ -96,7 +99,7 @@ install_system_packages() {
     local -a packages
     packages=(fonts-dejavu-core "php${PHP_VERSION}"-{fpm,curl,intl,xml,mbstring,sqlite3,bcmath,zip,gd})
     if [[ "$SKIP_DDNS" != 1 ]]; then packages+=(cron jq); fi
-    if [[ "$HOSTING_MODE" == tunnel && "$SKIP_CADDY" != 1 ]]; then packages+=(caddy); fi
+    if [[ "$HOSTING_MODE" == tunnel && "$SKIP_CADDY" != 1 ]]; then packages+=(caddy iproute2); fi
 
     if [[ "$SKIP_MAVERICK" != "1" ]]; then
         packages+=(libsqlite3-dev build-essential)
@@ -313,7 +316,13 @@ install_maverick_sudoers() {
 }
 
 render_caddyfile() {
+    local port=8080
+    if [[ "$1" == Caddyfile.tunnel ]]; then
+        port="${CADDY_PORT:-8080}"
+        valid_tunnel_port "$port" || die "Invalid Caddy port"
+    fi
     sed \
+        -e "s|:8080|:$port|g" \
         -e "s|/var/www/alexbbq|${APP_DIR}|g" \
         -e "s|bbq\.fiskkarta\.com|${DOMAIN}|g" \
         -e "s|php8\.4-fpm|php${PHP_VERSION}-fpm|g" \
@@ -431,8 +440,8 @@ EOF
     if [[ "$HOSTING_MODE" == tunnel ]]; then
         echo "Cloudflare Tunnel enabled. No DDNS or router port forwarding required."
         if [[ "$SKIP_CADDY" != 1 ]]; then
-            echo "Published application: $DOMAIN -> http://127.0.0.1:8080 (preserve Host)"
-            echo "Verify locally: curl -i -H 'Host: $DOMAIN' http://127.0.0.1:8080/up"
+            echo "Published application: $DOMAIN -> http://127.0.0.1:${CADDY_PORT} (preserve Host)"
+            echo "Verify locally: curl -i -H 'Host: $DOMAIN' http://127.0.0.1:${CADDY_PORT}/up"
         fi
         echo "In Cloudflare DNS > Records, manually create a proxied CNAME for $DOMAIN."
         echo "Target: <TUNNEL-UUID>.cfargotunnel.com (use the Tunnel ID). TTL: Auto."
@@ -465,6 +474,10 @@ main() {
     id "$APP_USER" >/dev/null 2>&1 || die "Set APP_USER to an existing local account"
     [[ -f "$APP_DIR/public/build/manifest.json" ]] || die "Missing public/build/manifest.json — pull the committed assets before installing"
     install_system_packages
+    if [[ "$HOSTING_MODE" == tunnel && "$SKIP_CADDY" != 1 ]]; then
+        CADDY_PORT="$(select_tunnel_port /etc/caddy/Caddyfile "$CADDY_PORT")" || die "Cannot select a Caddy port"
+        log "Tunnel origin for $DOMAIN is http://127.0.0.1:$CADDY_PORT"
+    fi
     install_tunnel_connector
     install_composer
     fix_app_ownership

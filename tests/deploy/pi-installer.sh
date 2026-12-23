@@ -45,6 +45,33 @@ grep -q libgpiod-dev "$APP_DIR/packages"
 grep -q php8.4-fpm "$APP_DIR/packages"
 if grep -qw cron "$APP_DIR/packages"; then exit 1; fi
 
+# Simulate Linux ss output, including a failed previous install on the Pi-hole port.
+(
+    systemctl() { echo 123; }
+    ss() { echo "$listeners"; }
+    site="$APP_DIR/site"
+    listeners=""
+    [[ "$(select_tunnel_port "$site" "")" == 8080 ]]
+    render_caddyfile Caddyfile.tunnel > "$site"
+    listeners='LISTEN 0 200 0.0.0.0:8080 0.0.0.0:* users:(("pihole-FTL",pid=42,fd=3))'
+    CADDY_PORT="$(select_tunnel_port "$site" "")"
+    [[ "$CADDY_PORT" == 8082 ]]
+    render_caddyfile Caddyfile.tunnel > "$site"
+    grep -Fxq "http://$DOMAIN:8082 {" "$site"
+    print_summary > "$APP_DIR/ports"
+    grep -Fq 'http://127.0.0.1:8082/up' "$APP_DIR/ports"
+    listeners='LISTEN 0 511 127.0.0.1:8082 0.0.0.0:* users:(("caddy",pid=123,fd=9))'
+    [[ "$(select_tunnel_port "$site" "")" == 8082 ]]
+    [[ "$(select_tunnel_port "$site" 9000)" == 9000 ]]
+    listeners="$listeners
+LISTEN 0 200 [::]:8080 [::]:*
+LISTEN 0 200 *:8082 *:*"
+    [[ "$(select_tunnel_port "$site" "")" == 8083 ]]
+    for invalid in 8080 8081 65536 0 foo; do
+        if select_tunnel_port "$site" "$invalid" 2>/dev/null; then exit 1; fi
+    done
+)
+
 # No root access, real credentials or system services required.
 systemctl() { echo "$*" >> "$APP_DIR/services"; }
 mkdir -p "$APP_DIR/etc/systemd/system"
