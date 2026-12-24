@@ -26,8 +26,10 @@
         "laravel/framework": "^13.49",
         "laravel/reverb": "^1.15.0",
         "laravel/tinker": "^3.2.0",
+        "league/flysystem-aws-s3-v3": "^3.0",
         "livewire/flux": "^2.22.0",
-        "livewire/livewire": "^4.4.13"
+        "livewire/livewire": "^4.4.13",
+        "spatie/laravel-backup": "^10.6"
     },
     "require-dev": {
         "fakerphp/faker": "^1.24.1",

@@ -102,6 +102,8 @@ REVERB_APP_SECRET=secret
 VAPID_PUBLIC_KEY="public"
 VAPID_PRIVATE_KEY=private
 CLOUDFLARE_API_TOKEN=old
+B2_APPLICATION_KEY=existing-key
+B2_PREFIX=custom
 EOF
 : > "$APP_DIR/commands"
 deploy_laravel_app
@@ -129,6 +131,12 @@ grep -Fxq '# keep me' "$APP_DIR/.env"
 grep -Fxq APP_KEY=existing "$APP_DIR/.env"
 grep -Fxq 'CLOUDFLARE_API_TOKEN=' "$APP_DIR/.env"
 grep -Fxq "APP_URL=https://$DOMAIN" "$APP_DIR/.env"
+grep -Fxq 'B2_BACKUPS_ENABLED=false' "$APP_DIR/.env"
+grep -Fxq 'B2_APPLICATION_KEY=existing-key' "$APP_DIR/.env"
+grep -Fxq 'B2_PREFIX=custom' "$APP_DIR/.env"
+[[ $(grep -c '^B2_' "$APP_DIR/.env") == 6 ]]
+if grep -q '^SESSION_SECURE_COOKIE=' "$APP_DIR/.env"; then exit 1; fi
+if grep -Eq '^MAVERICK_(SCRIPT|USE_SUDO)=' "$APP_DIR/.env"; then exit 1; fi
 grep -Fxq 'REVERB_SERVER_PORT=8081' "$APP_DIR/.env"
 render_caddyfile Caddyfile.tunnel > "$APP_DIR/Caddyfile"
 grep -Fxq "http://$DOMAIN:8080 {" "$APP_DIR/Caddyfile"
@@ -176,4 +184,9 @@ install_tunnel_connector </dev/null
 render_caddyfile Caddyfile.example | grep -F 'dns cloudflare' > /dev/null
 print_summary > "$APP_DIR/summary"
 if grep -q CNAME "$APP_DIR/summary"; then exit 1; fi
+install_backup_timer "$APP_DIR/etc/systemd/system"
+grep -Fxq "WorkingDirectory=$APP_DIR" "$APP_DIR/etc/systemd/system/alexbbq-backup.service"
+grep -Fxq "User=$APP_USER" "$APP_DIR/etc/systemd/system/alexbbq-backup.service"
+grep -Fxq 'ExecStart=/usr/bin/php artisan bbq:backup --isolated=1' "$APP_DIR/etc/systemd/system/alexbbq-backup.service"
+grep -Fxq 'enable --now alexbbq-backup.timer' "$APP_DIR/services"
 echo 'Pi installer checks passed'

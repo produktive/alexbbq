@@ -10,12 +10,12 @@ Schedule::command('app:prune-cook-description-images')
     ->weeklyOn(2)
     ->description('Delete unreferenced cook description images');
 
-Artisan::command('bbq:restore {file}', function (DatabaseTransfer $transfer) {
+Artisan::command('bbq:restore {file} {--finish-active : Close an interrupted source cook at its last reading}', function (DatabaseTransfer $transfer) {
     if (! $this->confirm('Replace all application records and accounts with this trusted SQLite snapshot?')) {
         return 1;
     }
 
-    $this->info('Previous database saved to '.$transfer->restore($this->argument('file')));
+    $this->info('Previous database saved to '.$transfer->restore($this->argument('file'), $this->option('finish-active')));
 })->purpose('Restore a trusted Alex.bbq SQLite snapshot after making a backup');
 
 Artisan::command('bbq:bundle-images {file} {host}', function (TransferImages $images) {

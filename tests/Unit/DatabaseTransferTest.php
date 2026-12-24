@@ -1,20 +1,27 @@
 <?php
 
+use App\Backup\CurrentSnapshot;
 use App\Models\User;
 use App\Services\CookTransfer;
 use App\Services\DatabaseTransfer;
+use App\Services\TransferImages;
 use App\Support\CookDescriptionAttachments;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Spatie\Backup\BackupDestination\BackupDestination;
+use Spatie\Backup\Config\Config;
+use Spatie\Backup\Exceptions\InvalidHealthCheck;
 use Tests\TestCase;
 
 uses(TestCase::class);
 
 beforeEach(function () {
     expect(DB::connection()->getDatabaseName())->toBe(':memory:');
+    app(Kernel::class)->rerouteSymfonyCommandEvents();
     $this->artisan('migrate');
     $this->directory = sys_get_temp_dir().'/bbq-'.bin2hex(random_bytes(8));
     config(['database.backup_directory' => $this->directory]);
@@ -127,4 +134,152 @@ it('transfers independent local images with both formats', function () {
     expect($disk->allFiles())->toHaveCount(2);
     $invalid['images'][$path] = base64_encode('invalid');
     expect(fn () => $cooks->import(json_encode($invalid), 1))->toThrow(DomainException::class);
+});
+
+it('shares backup photos across dates and restores them after the live files are gone', function () {
+    $live = Storage::fake('public');
+    $disk = Storage::fake('backups');
+    $bytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=');
+    $key = 'images/'.hash('sha256', $bytes);
+    foreach (['one', 'two'] as $name) {
+        $path = "cooks/descriptions/$name.png";
+        $live->put($path, $bytes);
+        DB::table('cooks')->update(['description' => '<img src="/storage/'.$path.'">']);
+        $this->artisan('backup:run', ['--filename' => "$name.zip"])->assertSuccessful();
+        $disk->assertExists("snapshots/$name.zip");
+        $live->delete($path);
+    }
+    expect($disk->files('images'))->toBe([$key]);
+    $zip = new ZipArchive;
+    expect($zip->open($disk->path('snapshots/one.zip')))->toBeTrue();
+    File::ensureDirectoryExists($this->directory);
+    $file = $this->directory.'/database.sqlite';
+    file_put_contents($file, $zip->getFromName('database.sqlite'));
+    $zip->close();
+
+    DB::table('cooks')->update(['description' => null]);
+    $transfer = app(DatabaseTransfer::class);
+    $disk->put($key, 'corrupt');
+    expect(fn () => $transfer->restore($file))->toThrow(DomainException::class);
+    $this->assertDatabaseHas('cooks', ['title' => 'Ribs', 'description' => null]);
+    $disk->put($key, $bytes);
+    $transfer->restore($file);
+    $paths = app(CookDescriptionAttachments::class)->extractPaths(DB::table('cooks')->value('description'));
+    expect($live->get($paths[0]))->toBe($bytes);
+});
+
+it('only closes interrupted source cooks when explicitly requested', function () {
+    $transfer = app(DatabaseTransfer::class);
+    DB::table('cooks')->update(['ended_at' => null]);
+    $file = $transfer->snapshot();
+    expect(fn () => $transfer->restore($file, finishActive: true))->toThrow(DomainException::class);
+    DB::table('cooks')->update(['ended_at' => now()]);
+    expect(fn () => $transfer->restore($file))->toThrow(DomainException::class);
+    $transfer->restore($file, finishActive: true);
+    $this->assertDatabaseHas('cooks', ['ended_at' => '2026-01-01 13:00:00']);
+});
+
+it('keeps B2 disabled outside production even when explicitly enabled', function () {
+    $old = $_ENV['B2_BACKUPS_ENABLED'] ?? null;
+    try {
+        $_ENV['B2_BACKUPS_ENABLED'] = 'true';
+        expect((require config_path('filesystems.php'))['disks'])->not->toHaveKey('backblaze');
+        expect((require config_path('backup.php'))['backup']['destination']['disks'])->toBe(['backups']);
+    } finally {
+        unset($_ENV['B2_BACKUPS_ENABLED']);
+        if ($old !== null) {
+            $_ENV['B2_BACKUPS_ENABLED'] = $old;
+        }
+    }
+});
+
+it('copies dated backups and only one copy of each shared photo to B2 in production', function () {
+    $live = Storage::fake('public');
+    $local = Storage::fake('backups');
+    $remote = Storage::fake('backblaze');
+    app()->detectEnvironment(fn () => 'production');
+    app()->forgetInstance(Config::class);
+    app(Kernel::class)->setArtisan(null);
+    config([
+        'backup.backup.destination.disks' => ['backups', 'backblaze'],
+        'filesystems.disks.backblaze' => array_fill_keys(['key', 'secret', 'region', 'bucket', 'root'], 'fake'),
+    ]);
+    $bytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=');
+    $key = 'images/'.hash('sha256', $bytes);
+    $live->put('cooks/descriptions/ribs.png', $bytes);
+    DB::table('cooks')->update(['description' => '<img src="/storage/cooks/descriptions/ribs.png">']);
+    $this->artisan('backup:run', ['--only-to-disk' => 'backups', '--filename' => 'local.zip'])->assertSuccessful();
+    expect($remote->allFiles())->toBeEmpty();
+    foreach (['first.zip', 'second.zip'] as $name) {
+        $this->artisan('backup:run', ['--filename' => $name])->assertSuccessful();
+        $remote->assertExists("snapshots/$name");
+        expect($remote->get("snapshots/$name"))->toBe($local->get("snapshots/$name"));
+    }
+    expect($remote->files('images'))->toBe([$key])->and($remote->get($key))->toBe($bytes);
+    $remote->delete($key);
+    $this->artisan('backup:run', ['--only-to-disk' => 'backblaze', '--filename' => 'remote.zip'])->assertSuccessful();
+    $remote->assertExists([$key, 'snapshots/remote.zip']);
+    $local->assertMissing('snapshots/remote.zip');
+    $local->delete($key);
+    expect(app(TransferImages::class)->readShared(hash('sha256', $bytes)))->toBe($bytes);
+
+    config(['filesystems.disks.backblaze.secret' => null]);
+    $this->artisan('backup:run', ['--filename' => 'offline.zip'])->assertFailed();
+    $local->assertExists('snapshots/offline.zip');
+    $remote->assertMissing('snapshots/offline.zip');
+    $this->artisan('bbq:backup')->assertFailed();
+    $localFiles = $local->files('snapshots');
+    config(['filesystems.disks.backblaze.secret' => 'fake']);
+    $this->artisan('bbq:backup')->expectsOutput('backups unchanged, skipping backup.')->assertSuccessful();
+    expect($local->files('snapshots'))->toBe($localFiles);
+    $this->artisan('bbq:backup')->expectsOutput('backblaze unchanged, skipping backup.')->assertSuccessful();
+});
+
+it('skips transient changes, rotates ten distinct states and refreshes forced backups', function () {
+    $disk = Storage::fake('backups');
+    $this->artisan('bbq:backup')->assertSuccessful();
+    $original = $disk->files('snapshots');
+    DB::table('users')->update(['remember_token' => 'different']);
+    DB::table('sessions')->insert(['id' => 'test', 'payload' => 'session', 'last_activity' => time()]);
+    DB::table('cache')->insert(['key' => 'test', 'value' => 'cache', 'expiration' => time()]);
+    $this->artisan('bbq:backup')->expectsOutput('backups unchanged, skipping backup.')->assertSuccessful();
+    expect($disk->files('snapshots'))->toBe($original);
+    $this->travel(30)->days();
+    $this->artisan('backup:monitor')->assertSuccessful();
+    $health = app(CurrentSnapshot::class);
+    $target = BackupDestination::create('backups', 'snapshots');
+    $health->checkHealth($target);
+    DB::table('cooks')->update(['title' => 'Changed']);
+    expect(fn () => $health->checkHealth($target))->toThrow(InvalidHealthCheck::class);
+    DB::table('cooks')->update(['title' => 'Ribs']);
+    $this->artisan('bbq:backup', ['--force' => true])->assertSuccessful();
+    expect($disk->files('snapshots'))->toHaveCount(1)->not->toBe($original);
+    for ($i = 1; $i <= 11; $i++) {
+        $this->travel(1)->minute();
+        DB::table('readings')->update(['note' => "Note $i"]);
+        $this->artisan('bbq:backup')->assertSuccessful();
+    }
+    $before = $disk->files('snapshots');
+    expect($before)->toHaveCount(10);
+    $this->travel(1)->minute();
+    DB::table('readings')->update(['note' => 'Note 7']);
+    $this->artisan('bbq:backup')->assertSuccessful();
+    $after = $disk->files('snapshots');
+    expect($after)->toHaveCount(10)->toContain($before[0])->not->toContain($before[5]);
+    $this->artisan('backup:clean')->assertSuccessful();
+    expect($disk->files('snapshots'))->toBe($after);
+});
+
+it('detects a photo replaced at the same path', function () {
+    $disk = Storage::fake('backups');
+    $live = Storage::fake('public');
+    $path = 'cooks/descriptions/ribs.png';
+    DB::table('cooks')->update(['description' => '<img src="/storage/'.$path.'">']);
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=');
+    foreach ([$png, $png.'different'] as $bytes) {
+        $live->put($path, $bytes);
+        $this->artisan('bbq:backup')->assertSuccessful();
+        $this->artisan('bbq:backup')->expectsOutput('backups unchanged, skipping backup.')->assertSuccessful();
+    }
+    expect($disk->files('snapshots'))->toHaveCount(2);
 });

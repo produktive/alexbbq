@@ -248,16 +248,20 @@ configure_production_env() {
 APP_ENV=production
 APP_DEBUG=false
 APP_URL=https://${DOMAIN}
-SESSION_SECURE_COOKIE=true
 REVERB_HOST=${DOMAIN}
 REVERB_PORT=443
 REVERB_SCHEME=https
 REVERB_SERVER_HOST=127.0.0.1
 REVERB_SERVER_PORT=8081
 REVERB_SERVER_SCHEME=http
-MAVERICK_SCRIPT=${APP_DIR}/maverick.sh
-MAVERICK_USE_SUDO=true
 EOF
+        # Seed optional production settings once. Never overwrite existing B2 credentials.
+        local setting
+        for setting in B2_BACKUPS_ENABLED=false B2_REGION= B2_BUCKET= B2_KEY_ID= B2_APPLICATION_KEY= B2_PREFIX=alexbbq; do
+            if ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?${setting%%=*}[[:space:]]*=" "$APP_DIR/.env"; then
+                printf '%s\n' "$setting"
+            fi
+        done
         if [[ "$HOSTING_MODE" == tunnel ]]; then
             # Clear existing DDNS credentials without adding keys to new tunnel installs.
             awk -F= '/^CLOUDFLARE_(API_TOKEN|ZONE_ID|DNS_RECORD)=/ { print $1 "=" }' "$APP_DIR/.env"
@@ -377,6 +381,16 @@ install_and_configure_caddy() {
     systemctl restart caddy
 }
 
+install_backup_timer() {
+    local units="${1:-/etc/systemd/system}"
+    sed -e "s|@APP_DIR@|$APP_DIR|g" -e "s|@APP_USER@|$APP_USER|g" \
+        "$DIR/deploy/systemd/alexbbq-backup.service" > "$units/alexbbq-backup.service"
+    install -m 644 "$DIR/deploy/systemd/alexbbq-backup.timer" "$units/alexbbq-backup.timer"
+    systemctl daemon-reload
+    systemctl enable --now alexbbq-backup.timer
+    log "Daily backup timer enabled for 03:00 local time"
+}
+
 enable_php_fpm() {
     log "Enabling PHP-FPM"
     systemctl is-enabled --quiet "php${PHP_VERSION}-fpm" || systemctl enable "php${PHP_VERSION}-fpm"
@@ -489,6 +503,7 @@ main() {
     APP_DIR="$APP_DIR" "$DIR/deploy/install-reverb-service.sh"
     install_and_configure_caddy
     install_cloudflare_ddns
+    install_backup_timer
     print_summary
 }
 

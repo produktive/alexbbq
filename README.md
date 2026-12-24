@@ -17,6 +17,7 @@ Built with **Laravel 13**, **Livewire 4**, **Filament 5**, and **Livewire Flux**
   - [Quick setup (local dev)](#quick-setup-local-dev)
   - [Local development (Laravel Herd)](#local-development-laravel-herd)
   - [Create an admin user](#create-an-admin-user)
+  - [Daily backups](#daily-backups)
   - [Database transfers](#database-transfers)
   - [Push notifications](#push-notifications)
 - [Configuration](#configuration)
@@ -348,6 +349,68 @@ php artisan db:seed
 | Password | `password` |
 
 Change the password after first login. Registration is disabled — this is intended as a single-user or small household deployment.
+
+### Daily backups
+
+The Pi installer enables `alexbbq-backup.timer` at 03:00 Pi local time. A missed run starts after boot. The service runs [Spatie Laravel Backup](https://spatie.be/docs/laravel-backup/v10/introduction) as the app owner and rotates dated archives after a successful backup. To run or inspect a backup from the app directory with PHP ZIP and SQLite enabled, use:
+
+```bash
+php artisan bbq:backup --isolated=1
+php artisan backup:list
+sudo systemctl list-timers alexbbq-backup.timer
+sudo journalctl -u alexbbq-backup.service -n 30
+```
+
+The timer checks for changes every day. Each disk keeps the **10 most recent distinct states**. An unchanged run skips ZIP creation and upload. The check covers cooks, readings, smokers, account data, settings, passkey credentials, push subscriptions and the contents of referenced images. Sessions, cache entries, temporary login tokens and passkey usage timestamps are ignored.
+
+- Run `php artisan bbq:backup --force --isolated=1` to refresh the current state even when unchanged. Once the new archive succeeds, cleanup removes the older copy of that state. Returning to a previous state also refreshes its position in the history.
+- Use `bbq:backup` for manual runs. Spatie’s underlying `backup:run` bypasses change detection. Older ZIPs without fingerprints count separately until rotated out.
+- An archive older than a day stays healthy if its fingerprint matches the current data. A missing archive or an older archive with outstanding changes fails monitoring. Check the timer’s journal separately for missed runs.
+- Each disk is checked independently. If B2 fails, retry the same command. An up-to-date local archive is skipped and B2 gets the latest state. ZIP timestamps are UTC.
+
+Keep **both directories** under `storage/app/backups/` together. Set `BACKUP_PATH` to an absolute private path writable by the app owner to use a different location. Refresh cached configuration after changing it.
+
+- `snapshots/` holds verified dated ZIPs containing `database.sqlite`, including committed WAL changes and an index of photos referenced by cook descriptions.
+- `images/` holds one private copy per unique photo, named by its SHA-256 digest. Deleting a live photo leaves the backup intact. Spatie’s `backup:clean` rotates ZIPs only. Shared photos are retained indefinitely and excluded from the size shown in `backup:list`.
+
+Copy the entire backup directory to secure off-device storage. A backup on the same SD card cannot protect against card failure. Keep credentials and `.env` separately. For a single portable file use the admin download below.
+
+#### Backblaze B2 in production
+
+Backblaze is optional. The installer and local development require no B2 credentials. Create a **private** B2 bucket and a bucket-restricted application key with permission to list, read, write and delete files for archive rotation. Use the [S3-compatible region](https://www.backblaze.com/docs/cloud-storage-use-the-aws-sdk-for-php-with-backblaze-b2) from the bucket endpoint. For example, `s3.us-west-002.backblazeb2.com` uses `us-west-002`.
+
+The Pi installer adds missing B2 settings to the production `.env` with backups disabled by default. Fill in the four empty fields before enabling B2. Use a different prefix per installation so cleanup stays isolated.
+
+```dotenv
+B2_BACKUPS_ENABLED=true
+B2_REGION=us-west-002
+B2_BUCKET=your-private-bucket
+B2_KEY_ID=your-application-key-id
+B2_APPLICATION_KEY=your-application-key
+B2_PREFIX=bbq
+```
+
+After installing Composer dependencies, run as the app owner:
+
+```bash
+php artisan config:cache
+php artisan bbq:backup --isolated=1
+php artisan backup:list
+```
+
+Verify both disks and check `bbq/snapshots/` and `bbq/images/` in B2. Only `APP_ENV=production` with B2 enabled registers the disk. The daily job saves the local ZIP first, uploads missing photos by content hash, then publishes the B2 ZIP. A cloud failure leaves the local copy in place and fails the job. Check the service journal and retry after fixing connectivity. Existing historical ZIPs are not backfilled. Review B2 lifecycle rules for older file versions and avoid expiring images needed by retained snapshots.
+
+For recovery, download the dated ZIP. With B2 enabled the restore can retrieve missing photos from B2 and verifies their hashes. On a local machine copy the matching `images/` folder manually. To stop cloud backups, disable `B2_BACKUPS_ENABLED` and refresh the configuration cache. Existing objects remain in the bucket.
+
+#### Recover a daily backup
+
+Place the shared `images/` directory under the destination app’s backup path. Extract just `database.sqlite` from the chosen trusted ZIP into a private temporary directory. From the app directory run:
+
+```bash
+php artisan bbq:restore /private/path/database.sqlite
+```
+
+The restore verifies each referenced image before committing the records. The destination must have no active cook. If the snapshot captured a cook in progress, add `--finish-active` to close the restored copy at its last reading (or its start time if it had no readings). Remove the extracted database after verification.
 
 ### Database transfers
 

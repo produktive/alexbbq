@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up Alex BBQ and rotate snapshots
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=@APP_USER@
+WorkingDirectory=@APP_DIR@
+UMask=0077
+Nice=10
+ExecStart=/usr/bin/php artisan bbq:backup --isolated=1

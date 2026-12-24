@@ -6,11 +6,13 @@ use App\Http\Responses\PasskeyLoginResponse;
 use App\Models\Cook;
 use App\Models\User;
 use App\Observers\CookObserver;
+use App\Services\BackupSnapshots;
 use App\Support\Theme;
 use App\Support\WebPushResultRecorder;
 use Carbon\CarbonImmutable;
 use Filament\Support\Facades\FilamentColor;
 use Filament\Support\Facades\FilamentView;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -20,6 +22,8 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use NotificationChannels\WebPush\Events\NotificationFailed;
 use NotificationChannels\WebPush\Events\NotificationSent;
+use Spatie\Backup\Events\BackupManifestWasCreated;
+use Spatie\Backup\Events\BackupWasSuccessful;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -40,6 +44,14 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::define('manage-database', fn (User $user) => $user->getKey() === config('database.admin_user_id'));
+
+        if ($this->app->runningInConsole()) {
+            $this->app->singleton(BackupSnapshots::class);
+            $snapshots = $this->app->make(BackupSnapshots::class);
+            Event::listen(CommandStarting::class, $snapshots->starting(...));
+            Event::listen(BackupManifestWasCreated::class, $snapshots->prepare(...));
+            Event::listen(BackupWasSuccessful::class, $snapshots->copied(...));
+        }
 
         Cook::observe(CookObserver::class);
 

@@ -43,12 +43,13 @@ class TransferImages
         }
     }
 
-    public function embed(string $file, ?callable $fetch = null): void
+    public function embed(string $file, ?callable $fetch = null, bool $shared = false): void
     {
         $db = new SQLite3($file, SQLITE3_OPEN_READWRITE);
         $db->enableExceptions(true);
-        $db->exec('BEGIN; CREATE TABLE backup_images (path TEXT PRIMARY KEY, content BLOB NOT NULL)');
-        $insert = $db->prepare('INSERT INTO backup_images VALUES (?, ?)');
+        $table = $shared ? 'backup_image_refs' : 'backup_images';
+        $db->exec("BEGIN; CREATE TABLE $table (path TEXT PRIMARY KEY, content BLOB NOT NULL)");
+        $insert = $db->prepare("INSERT INTO $table VALUES (?, ?)");
         $rows = $db->query('SELECT description FROM cooks WHERE description IS NOT NULL');
         $seen = [];
         while ($row = $rows->fetchArray(SQLITE3_NUM)) {
@@ -57,13 +58,57 @@ class TransferImages
                     continue;
                 }
                 $insert->bindValue(1, $path, SQLITE3_TEXT);
-                $insert->bindValue(2, $this->read($path, $fetch), SQLITE3_BLOB);
+                $bytes = $this->read($path, $fetch);
+                $insert->bindValue(2, $shared ? $this->storeShared($bytes) : $bytes, SQLITE3_BLOB);
                 $insert->execute()->finalize();
                 $seen[$path] = true;
             }
         }
         $db->exec('COMMIT');
         $db->close();
+    }
+
+    private function storeShared(string $bytes): string
+    {
+        $digest = hash('sha256', $bytes);
+        $disk = Storage::disk('backups');
+        $key = "images/$digest";
+        if (! $disk->exists($key) || $disk->checksum($key, ['checksum_algo' => 'sha256']) !== $digest) {
+            $temp = 'images/'.Str::uuid().'.tmp';
+            try {
+                $disk->put($temp, $bytes);
+                if ($disk->checksum($temp, ['checksum_algo' => 'sha256']) !== $digest) {
+                    throw new DomainException('Backup image verification failed.');
+                }
+                $disk->move($temp, $key);
+            } finally {
+                $disk->delete($temp);
+            }
+        }
+
+        return $digest;
+    }
+
+    public function readShared(string $digest): string
+    {
+        if (! preg_match('/^[a-f0-9]{64}$/D', $digest)) {
+            throw new DomainException('Invalid backup photo reference.');
+        }
+        $key = "images/$digest";
+        foreach (config('backup.backup.destination.disks') as $name) {
+            if ($name === 'backblaze' && ! app()->environment('production')) {
+                continue;
+            }
+            $disk = Storage::disk($name);
+            if ($disk->exists($key)) {
+                $bytes = $disk->get($key);
+                if (hash('sha256', $bytes) === $digest) {
+                    return $bytes;
+                }
+            }
+        }
+
+        throw new DomainException('Missing or corrupt shared backup photo. Restore the matching images folder.');
     }
 
     public function restore(?string $html, callable $fetch): ?string
