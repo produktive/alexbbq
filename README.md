@@ -392,7 +392,7 @@ B2_APPLICATION_KEY=your-application-key
 B2_PREFIX=bbq
 ```
 
-Use the **Bucket Name** shown on the B2 Buckets page for `B2_BUCKET`. The 24-character hexadecimal Bucket ID, bucket URL and S3 endpoint are different values. Use just the region portion of the endpoint for `B2_REGION`. The installer preserves existing values, so correct any old settings in `.env` before retrying.
+Use the **Bucket Name** shown on the B2 Buckets page for `B2_BUCKET`. The 24-character hexadecimal Bucket ID, bucket URL and S3 endpoint are different values. Periods are allowed. The app lowercases the bucket name for S3-compatible access (for example, `Alex.bbq` becomes `alex.bbq`). Use just the region portion of the endpoint for `B2_REGION`. The installer preserves existing values, so correct any old settings in `.env` before retrying.
 
 After installing Composer dependencies, run as the app owner:
 

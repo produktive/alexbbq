@@ -37,7 +37,7 @@ return [
                 'secret' => env('B2_APPLICATION_KEY'),
                 'region' => env('B2_REGION'),
                 'endpoint' => 'https://s3.'.env('B2_REGION').'.backblazeb2.com',
-                'bucket' => env('B2_BUCKET'),
+                'bucket' => strtolower((string) env('B2_BUCKET')),
                 'root' => env('B2_PREFIX', 'alexbbq'),
                 'use_path_style_endpoint' => true,
                 'request_checksum_calculation' => 'when_required',

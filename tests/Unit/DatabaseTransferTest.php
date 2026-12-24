@@ -307,3 +307,23 @@ it('explains wrapped Backblaze errors without printing the request details', fun
     expect(Backblaze::message($failure))->toContain('B2_BUCKET', 'B2_REGION')->not->toContain('private-url');
     expect(Backblaze::message(new RuntimeException('AccessDenied')))->toContain('permissions');
 });
+
+it('normalizes mixed-case B2 names and accepts a period for S3 access', function () {
+    app()->detectEnvironment(fn () => 'production');
+    $before = $_ENV;
+    try {
+        $_ENV['APP_ENV'] = 'production';
+        $_ENV['B2_BACKUPS_ENABLED'] = 'true';
+        $_ENV['B2_BUCKET'] = 'Alex.bbq';
+        $disk = (require config_path('filesystems.php'))['disks']['backblaze'];
+        expect($disk['bucket'])->toBe('alex.bbq');
+        config(['filesystems.disks.backblaze' => array_merge($disk, [
+            'region' => 'us-east-005', 'key' => 'fake', 'secret' => 'fake',
+        ])]);
+        Backblaze::validate();
+        config(['filesystems.disks.backblaze.bucket' => 'alex..bbq']);
+        expect(fn () => Backblaze::validate())->toThrow(InvalidArgumentException::class);
+    } finally {
+        $_ENV = $before;
+    }
+});

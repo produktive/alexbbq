@@ -26,8 +26,9 @@ class Backblaze
         if (preg_match('/^[a-f0-9]{24}$/iD', $bucket)) {
             throw new InvalidArgumentException('B2_BUCKET looks like a bucket ID. Use the bucket name from Backblaze and run php artisan config:cache.');
         }
-        if (! preg_match('/^[a-z0-9-]{6,63}$/iD', $bucket)) {
-            throw new InvalidArgumentException('B2_BUCKET must be the bucket name only (6–63 letters, numbers or hyphens).');
+        if (! preg_match('/^[a-z0-9][a-z0-9.-]{4,61}[a-z0-9]$/iD', $bucket)
+            || str_contains($bucket, '..') || filter_var($bucket, FILTER_VALIDATE_IP)) {
+            throw new InvalidArgumentException('B2_BUCKET must be the bucket name only (6–63 letters, numbers, periods or hyphens).');
         }
         if (! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$/D', $settings['region'])) {
             throw new InvalidArgumentException('B2_REGION must be the region from the bucket endpoint, e.g. us-east-005.');
