@@ -2,10 +2,10 @@
 
 namespace App\Services;
 
+use App\Backup\Backblaze;
 use App\Backup\Fingerprint;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Storage;
-use RuntimeException;
 use Spatie\Backup\Config\Config;
 use Spatie\Backup\Events\BackupManifestWasCreated;
 use Spatie\Backup\Events\BackupWasSuccessful;
@@ -79,15 +79,7 @@ class BackupSnapshots
 
     private function uploadImages(): void
     {
-        if (! app()->environment('production')) {
-            throw new RuntimeException('Backblaze is only available in production.');
-        }
-        foreach (['key', 'secret', 'bucket', 'region', 'root'] as $field) {
-            if (blank(config("filesystems.disks.backblaze.$field"))) {
-                throw new RuntimeException("Missing Backblaze configuration: $field.");
-            }
-        }
-
+        Backblaze::validate();
         $remote = Storage::disk('backblaze');
         $images = app(TransferImages::class);
         $db = new SQLite3($this->snapshot, SQLITE3_OPEN_READONLY);

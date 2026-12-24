@@ -97,7 +97,7 @@ install_system_packages() {
 
     # Resolve extensions against the active CLI, then install remaining packages together.
     local -a packages
-    packages=(fonts-dejavu-core "php${PHP_VERSION}"-{fpm,curl,intl,xml,mbstring,sqlite3,bcmath,zip,gd})
+    packages=(acl fonts-dejavu-core "php${PHP_VERSION}"-{fpm,curl,intl,xml,mbstring,sqlite3,bcmath,zip,gd})
     if [[ "$SKIP_DDNS" != 1 ]]; then packages+=(cron jq); fi
     if [[ "$HOSTING_MODE" == tunnel && "$SKIP_CADDY" != 1 ]]; then packages+=(caddy iproute2); fi
 
@@ -217,6 +217,7 @@ deploy_laravel_app() {
     fi
     if [[ ! -f "$APP_DIR/database/database.sqlite" ]]; then
         run_as_app_user touch database/database.sqlite
+        chmod 664 "$APP_DIR/database/database.sqlite"
     fi
 
     if [[ -f "$APP_DIR/bootstrap/cache/config.php" ]]; then
@@ -278,17 +279,38 @@ EOF
 }
 
 fix_laravel_permissions() {
-    log "Fixing Laravel writable paths for www-data"
-    local paths=("$APP_DIR/storage" "$APP_DIR/bootstrap/cache")
-    # GNU find evaluates each comma-separated action in a single traversal.
+    log "Sharing Laravel runtime files between $APP_USER and www-data"
+    local paths=("$APP_DIR/storage/logs" "$APP_DIR/storage/framework" "$APP_DIR/bootstrap/cache")
+    local directory="$APP_DIR/database" db="$APP_DIR/database/database.sqlite"
+    local defaults="d:u:$APP_USER:rwx,d:g:www-data:rwx,d:o::---"
+    # Named ACLs apply to existing SSH sessions and survive log rotation via inheritance.
     find "${paths[@]}" \
-        \( ! -group www-data -exec chgrp -h www-data {} + \) , \
-        \( -type d ! -perm -2770 -exec chmod ug+rwx,g+s {} + \) , \
-        \( -type f ! -perm -660 -exec chmod ug+rw {} + \)
-    chown "${APP_USER}:www-data" "$APP_DIR/database" "$APP_DIR/database/database.sqlite" "$APP_DIR/.env"
-    chmod 2775 "$APP_DIR/database"
-    chmod 664 "$APP_DIR/database/database.sqlite"
-    chmod 640 "$APP_DIR/.env"
+        -type d -exec setfacl -m "u:$APP_USER:rwx,g:www-data:rwx,$defaults" {} + -o \
+        -type f -exec setfacl -m "u:$APP_USER:rw,g:www-data:rw" {} +
+
+    # Keep the public uploads and Laravel storage writable. Private scheduled
+    # backups belong to the app owner and must not be opened up on reruns.
+    find "$APP_DIR/storage" \
+        \( -path "$APP_DIR/storage/app/backups" -o -path "$APP_DIR/storage/app/backup-temp" \) -prune -o \
+        \( \( ! -group www-data -exec chgrp -h www-data {} + \) , \
+           \( -type d ! -perm -2770 -exec chmod ug+rwx,g+s {} + \) , \
+           \( -type f ! -perm -660 -exec chmod ug+rw {} + \) \)
+
+    chown "${APP_USER}:www-data" "$directory"
+    chmod 2775 "$directory"
+    setfacl -m "$defaults" "$directory"
+    # SQLite can leave these files owned by either PHP-FPM or the CLI.
+    find "$directory" -maxdepth 1 -type f \( -name database.sqlite -o -name database.sqlite-wal \
+        -o -name database.sqlite-shm -o -name database.sqlite-journal \) \
+        -exec setfacl -m "u:$APP_USER:rw,g:www-data:rw" {} +
+    if [[ -f "$db" ]]; then
+        chown "${APP_USER}:www-data" "$db"
+        chmod 664 "$db"
+    fi
+    if [[ -f "$APP_DIR/.env" ]]; then
+        chown "${APP_USER}:www-data" "$APP_DIR/.env"
+        chmod 640 "$APP_DIR/.env"
+    fi
 }
 
 build_maverick() {
@@ -495,9 +517,9 @@ main() {
     install_tunnel_connector
     install_composer
     fix_app_ownership
+    fix_laravel_permissions
     deploy_laravel_app
     configure_production_env
-    fix_laravel_permissions
     build_maverick
     enable_php_fpm
     APP_DIR="$APP_DIR" "$DIR/deploy/install-reverb-service.sh"

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Backup\Backblaze;
 use App\Models\Cook;
 use App\Support\CookDescriptionAttachments;
 use DomainException;
@@ -96,8 +97,8 @@ class TransferImages
         }
         $key = "images/$digest";
         foreach (config('backup.backup.destination.disks') as $name) {
-            if ($name === 'backblaze' && ! app()->environment('production')) {
-                continue;
+            if ($name === 'backblaze') {
+                Backblaze::validate();
             }
             $disk = Storage::disk($name);
             if ($disk->exists($key)) {

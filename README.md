@@ -368,6 +368,8 @@ The timer checks for changes every day. Each disk keeps the **10 most recent dis
 - An archive older than a day stays healthy if its fingerprint matches the current data. A missing archive or an older archive with outstanding changes fails monitoring. Check the timer’s journal separately for missed runs.
 - Each disk is checked independently. If B2 fails, retry the same command. An up-to-date local archive is skipped and B2 gets the latest state. ZIP timestamps are UTC.
 
+Spatie writes backup logs to a dedicated stderr channel. Manual runs show progress in your terminal and scheduled runs appear in the service journal. The installer uses filesystem access control lists (ACLs) for the app owner and `www-data` on logs, framework caches and SQLite runtime files. New logs and SQLite journals inherit access. You can run backups from your existing SSH session without joining the web server group.
+
 Keep **both directories** under `storage/app/backups/` together. Set `BACKUP_PATH` to an absolute private path writable by the app owner to use a different location. Refresh cached configuration after changing it.
 
 - `snapshots/` holds verified dated ZIPs containing `database.sqlite`, including committed WAL changes and an index of photos referenced by cook descriptions.
@@ -384,11 +386,13 @@ The Pi installer adds missing B2 settings to the production `.env` with backups 
 ```dotenv
 B2_BACKUPS_ENABLED=true
 B2_REGION=us-west-002
-B2_BUCKET=your-private-bucket
+B2_BUCKET=your-private-bucket-name
 B2_KEY_ID=your-application-key-id
 B2_APPLICATION_KEY=your-application-key
 B2_PREFIX=bbq
 ```
+
+Use the **Bucket Name** shown on the B2 Buckets page for `B2_BUCKET`. The 24-character hexadecimal Bucket ID, bucket URL and S3 endpoint are different values. Use just the region portion of the endpoint for `B2_REGION`. The installer preserves existing values, so correct any old settings in `.env` before retrying.
 
 After installing Composer dependencies, run as the app owner:
 
@@ -699,6 +703,9 @@ Expect three `active` lines. Only direct hosting needs `caddy list-modules | gre
 | Direct hosting — Caddy reports `Illegal instruction` or lacks the Cloudflare module | Run `sudo ./deploy/install-caddy-armv6.sh` followed by `sudo systemctl restart caddy`. The historical script name covers all supported architectures. Use the same steps to upgrade the plugin binary. Apt maintains the service files. |
 | Direct hosting — Caddy reports an empty API token | Check `/etc/systemd/system/caddy.service.d/cloudflare.conf`. After editing, run `sudo systemctl daemon-reload` and `sudo systemctl restart caddy`. |
 | Port 80 or 443 is busy | Identify the listener with `sudo ss -ltnp`. Manage Caddy with systemd to avoid starting a second instance. |
+| Backup reports a permission error | Rerun the installer as the original app owner. Check permissions with `getfacl storage/logs/laravel.log database/database.sqlite`. Run Artisan as the app owner. |
+| B2 reports `NoSuchBucket` or a likely bucket ID | Use the bucket name and matching region in `.env`, run `php artisan config:cache`, then retry `php artisan bbq:backup`. A successful local snapshot will be skipped on retry. |
+| B2 reports access denied | Verify the application key ID, application key and permissions for listing, reading, writing and deleting within the configured bucket and prefix. |
 | SQLite is read-only | Check that `www-data` can write both `database/` and `database/database.sqlite`. Preserve the database and its journal files. |
 | Uploaded images return 404 | Run `php artisan storage:link` from the project root if `public/storage` is missing. |
 | Receiver fails on Trixie | Check that GPIO 15 is free and `apt-cache policy libgpiod-dev` shows a 2.x candidate. Rerun with `sudo GPIO_BACKEND=gpiod ./deploy/install-pi-production.sh`. |

@@ -6,6 +6,8 @@ use App\Backup\DistinctSnapshots;
 // Use Spatie's ZIP settings with application-specific retention and monitoring.
 $config = require base_path('vendor/spatie/laravel-backup/config/backup.php');
 
+$config['log_channel'] = 'backup';
+
 $disks = ['backups'];
 if (env('APP_ENV') === 'production' && env('B2_BACKUPS_ENABLED', false)) {
     $disks[] = 'backblaze';

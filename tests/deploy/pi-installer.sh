@@ -39,11 +39,37 @@ SKIP_CADDY=0
 install_system_packages
 [[ "$GPIO_BACKEND" == gpiod ]]
 [[ "$(grep -c '^install ' "$APP_DIR/packages")" == 2 ]]
+grep -qw acl "$APP_DIR/packages"
 grep -qw fonts-dejavu-core "$APP_DIR/packages"
 grep -qw caddy "$APP_DIR/packages"
 grep -q libgpiod-dev "$APP_DIR/packages"
 grep -q php8.4-fpm "$APP_DIR/packages"
 if grep -qw cron "$APP_DIR/packages"; then exit 1; fi
+
+# Check the permission plan without modifying real ownership or requiring Linux ACLs.
+(
+    APP_USER=bbqowner
+    touch "$APP_DIR/database/database.sqlite-wal" "$APP_DIR/database/database.sqlite-shm"
+    mkdir -p "$APP_DIR"/{storage/logs,storage/framework,bootstrap/cache,bin}
+    touch "$APP_DIR/storage/logs/laravel.log"
+    export ACL_LOG="$APP_DIR/acl.log"
+    printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$ACL_LOG"' > "$APP_DIR/bin/setfacl"
+    chmod +x "$APP_DIR/bin/setfacl"
+    export PATH="$APP_DIR/bin:$PATH"
+    chown() { :; }
+    find() {
+        if [[ "$1" == "$APP_DIR/storage" ]]; then
+            [[ "$*" == *"storage/app/backups"*"-prune"* ]]
+        else
+            command find "$@"
+        fi
+    }
+    fix_laravel_permissions
+    grep -F 'd:u:bbqowner:rwx,d:g:www-data:rwx' "$ACL_LOG" | grep -F "$APP_DIR/storage/logs" >/dev/null
+    for path in storage/logs/laravel.log database/database.sqlite-{wal,shm}; do
+        grep -F 'u:bbqowner:rw,g:www-data:rw' "$ACL_LOG" | grep -F "$APP_DIR/$path" >/dev/null
+    done
+)
 
 # Simulate Linux ss output, including a failed previous install on the Pi-hole port.
 (

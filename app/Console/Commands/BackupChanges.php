@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Backup\Backblaze;
 use App\Backup\DistinctSnapshots;
 use App\Backup\Fingerprint;
 use App\Services\BackupSnapshots;
@@ -24,6 +25,9 @@ class BackupChanges extends Command implements Isolatable
         $result = self::SUCCESS;
         foreach (config('backup.backup.destination.disks') as $disk) {
             try {
+                if ($disk === 'backblaze') {
+                    Backblaze::validate();
+                }
                 $files = Storage::disk($disk)->files($directory);
                 $latest = collect($files)->filter(fn ($path) => Fingerprint::fromPath($path) !== null)->max();
                 if (! $this->option('force') && $latest && Fingerprint::fromPath($latest) === $fingerprint) {
@@ -39,7 +43,8 @@ class BackupChanges extends Command implements Isolatable
                 $target = BackupDestination::create($disk, $directory);
                 $cleanup->deleteOldBackups($target->backups());
             } catch (Throwable $error) {
-                $this->error("$disk backup failed: ".$error->getMessage());
+                $reason = $disk === 'backblaze' ? Backblaze::message($error) : $error->getMessage();
+                $this->error("$disk backup failed: ".$reason);
                 $result = self::FAILURE;
             }
         }

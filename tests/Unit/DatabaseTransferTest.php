@@ -1,5 +1,6 @@
 <?php
 
+use App\Backup\Backblaze;
 use App\Backup\CurrentSnapshot;
 use App\Models\User;
 use App\Services\CookTransfer;
@@ -202,7 +203,7 @@ it('copies dated backups and only one copy of each shared photo to B2 in product
     app(Kernel::class)->setArtisan(null);
     config([
         'backup.backup.destination.disks' => ['backups', 'backblaze'],
-        'filesystems.disks.backblaze' => array_fill_keys(['key', 'secret', 'region', 'bucket', 'root'], 'fake'),
+        'filesystems.disks.backblaze' => ['key' => 'fake', 'secret' => 'fake', 'region' => 'us-east-005', 'bucket' => 'test-bucket', 'root' => 'bbq'],
     ]);
     $bytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=');
     $key = 'images/'.hash('sha256', $bytes);
@@ -282,4 +283,27 @@ it('detects a photo replaced at the same path', function () {
         $this->artisan('bbq:backup')->expectsOutput('backups unchanged, skipping backup.')->assertSuccessful();
     }
     expect($disk->files('snapshots'))->toHaveCount(2);
+});
+
+it('rejects an apparent B2 ID before listing remote objects and still saves locally', function () {
+    $local = Storage::fake('backups');
+    app()->detectEnvironment(fn () => 'production');
+    config([
+        'backup.backup.destination.disks' => ['backups', 'backblaze'],
+        'filesystems.disks.backblaze' => ['driver' => 'must-not-connect', 'bucket' => str_repeat('ab', 12),
+            'region' => 'us-east-005', 'key' => 'fake', 'secret' => 'fake', 'root' => 'bbq'],
+    ]);
+    $this->artisan('bbq:backup')->expectsOutputToContain('B2_BUCKET looks like a bucket ID')->assertFailed();
+    expect($local->files('snapshots'))->toHaveCount(1);
+});
+
+it('uses a backup logger independent of laravel.log', function () {
+    expect(config('backup.log_channel'))->toBe('backup')
+        ->and(config('logging.channels.backup.handler_with.stream'))->toBe('php://stderr');
+});
+
+it('explains wrapped Backblaze errors without printing the request details', function () {
+    $failure = new RuntimeException('listing failed', 0, new RuntimeException('NoSuchBucket: private-url'));
+    expect(Backblaze::message($failure))->toContain('B2_BUCKET', 'B2_REGION')->not->toContain('private-url');
+    expect(Backblaze::message(new RuntimeException('AccessDenied')))->toContain('permissions');
 });
