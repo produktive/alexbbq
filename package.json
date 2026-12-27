@@ -14,7 +14,7 @@
         "screenshots": "node scripts/capture-readme-screenshots.mjs"
     },
     "dependencies": {
-        "@laravel/passkeys": "^0.2.0",
+        "@laravel/passkeys": "^0.4.2",
         "@tailwindcss/vite": "^4.1.11",
         "chart.js": "^4.5.1",
         "chartjs-plugin-zoom": "^2.2.0",
