@@ -27,7 +27,7 @@
         "vite": "^8.0.0"
     },
     "devDependencies": {
-        "fontaine": "^0.8.1",
+        "fontaine": "^1.1.1",
         "playwright": "^1.66.1",
         "sharp": "^0.35.3",
         "vitest": "^5.1.2"
