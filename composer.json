@@ -21,7 +21,7 @@
         "filament/support": "^5.12.7",
         "filament/tables": "^5.12.7",
         "filament/widgets": "^5.12.7",
-        "laravel-notification-channels/webpush": "^11.0",
+        "laravel-notification-channels/webpush": "^13.0",
         "laravel/fortify": "^1.45.0",
         "laravel/framework": "^13.49",
         "laravel/reverb": "^1.15.0",
